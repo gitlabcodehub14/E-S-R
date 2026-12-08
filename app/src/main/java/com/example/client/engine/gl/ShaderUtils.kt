@@ -57,82 +57,106 @@ object ShaderUtils {
             float alpha = v_Color.a * u_ColorTint.a;
 
             if (u_MaterialType == 1) {
-                // Procedural Eldergen Grass Terrain with noise & blade speckling
-                float n1 = noise(v_Position.xz * 0.9);
-                float n2 = noise(v_Position.xz * 3.5);
-                float speck = hash(floor(v_Position.xz * 14.0));
+                // Warm Olive-Moss Low-Poly Meadow Grass
+                float n1 = noise(v_Position.xz * 0.75);
+                float n2 = noise(v_Position.xz * 2.8);
+                float speck = hash(floor(v_Position.xz * 12.0));
                 if (u_DarkMode == 1) {
-                    vec3 grassDark = vec3(0.14, 0.22, 0.13);
-                    vec3 grassMid = vec3(0.22, 0.31, 0.17);
-                    vec3 grassSpec = vec3(0.28, 0.34, 0.18);
-                    baseColor = mix(grassDark, grassMid, n1 * 0.7 + n2 * 0.3);
-                    baseColor = mix(baseColor, grassSpec, step(0.78, speck) * 0.45);
-                } else {
-                    vec3 grassDark = vec3(0.16, 0.44, 0.14);
-                    vec3 grassMid = vec3(0.28, 0.58, 0.19);
-                    vec3 grassSpec = vec3(0.38, 0.66, 0.22);
+                    vec3 grassDark = vec3(0.20, 0.25, 0.10);
+                    vec3 grassMid = vec3(0.28, 0.34, 0.14);
+                    vec3 grassSpec = vec3(0.35, 0.40, 0.16);
                     baseColor = mix(grassDark, grassMid, n1 * 0.65 + n2 * 0.35);
-                    baseColor = mix(baseColor, grassSpec, step(0.75, speck) * 0.45);
+                    baseColor = mix(baseColor, grassSpec, step(0.80, speck) * 0.40);
+                } else {
+                    vec3 grassDark = vec3(0.31, 0.39, 0.12);
+                    vec3 grassMid = vec3(0.42, 0.50, 0.16);
+                    vec3 grassSpec = vec3(0.51, 0.57, 0.20);
+                    baseColor = mix(grassDark, grassMid, n1 * 0.65 + n2 * 0.35);
+                    baseColor = mix(baseColor, grassSpec, step(0.76, speck) * 0.45);
                 }
             } else if (u_MaterialType == 2) {
-                // Procedural Cobblestone Dirt Path
-                vec2 uv = v_Position.xz * 1.8;
-                float row = floor(uv.y);
-                vec2 cell = vec2(uv.x + mod(row, 2.0) * 0.5, uv.y);
-                vec2 tileId = floor(cell);
-                vec2 tileUv = fract(cell) - 0.5;
-                float stoneDist = max(abs(tileUv.x), abs(tileUv.y));
-                float stoneVar = hash(tileId);
-                float dirtNoise = noise(v_Position.xz * 6.0);
-                vec3 dirtColor = mix(vec3(0.38, 0.28, 0.18), vec3(0.48, 0.36, 0.24), dirtNoise);
-                vec3 cobbleColor = mix(vec3(0.46, 0.43, 0.39), vec3(0.60, 0.56, 0.50), stoneVar);
-                float isStone = 1.0 - smoothstep(0.32, 0.42, stoneDist + (dirtNoise - 0.5) * 0.08);
-                baseColor = mix(dirtColor, cobbleColor, isStone);
+                // Dusty Taupe Dirt & Scattered Gravel Pebble Road
+                float n1 = noise(v_Position.xz * 1.4);
+                float n2 = noise(v_Position.xz * 5.2);
+                float pebbleHash = hash(floor(v_Position.xz * 6.5));
+                vec3 dirtDark = vec3(0.41, 0.37, 0.29);
+                vec3 dirtLight = vec3(0.53, 0.48, 0.39);
+                vec3 pebbleCol = vec3(0.60, 0.56, 0.48);
+                baseColor = mix(dirtDark, dirtLight, n1 * 0.6 + n2 * 0.4);
+                baseColor = mix(baseColor, pebbleCol, step(0.84, pebbleHash) * 0.55);
             } else if (u_MaterialType == 3) {
-                // Procedural Medieval Castle Stone Masonry
-                vec2 brickUv = vec2(v_Position.x + v_Position.z, v_Position.y) * 1.6;
+                // Crisp Medieval Ashlar Stone Block Walls
+                vec2 brickUv = vec2(v_Position.x + v_Position.z, v_Position.y) * 1.75;
                 float row = floor(brickUv.y);
                 vec2 cell = vec2(brickUv.x + mod(row, 2.0) * 0.5, brickUv.y);
                 vec2 f = fract(cell);
-                float mortar = step(0.08, f.x) * step(0.10, f.y);
+                float mortar = step(0.06, f.x) * step(0.08, f.y);
                 float tone = hash(floor(cell));
-                vec3 stoneCol = mix(vec3(0.36, 0.38, 0.41), vec3(0.54, 0.56, 0.58), tone);
-                vec3 mortarCol = vec3(0.22, 0.23, 0.25);
+                vec3 stoneCol = mix(vec3(0.42, 0.44, 0.46), vec3(0.58, 0.60, 0.61), tone);
+                vec3 mortarCol = vec3(0.28, 0.30, 0.31);
                 baseColor = mix(mortarCol, stoneCol, mortar);
             } else if (u_MaterialType == 4) {
-                // Animated Shimmering Water Plane
-                float wave = sin(v_Position.x * 2.5 + u_Time * 2.0) * cos(v_Position.z * 2.5 - u_Time * 1.5);
-                vec3 deepWater = (u_DarkMode == 1) ? vec3(0.25, 0.06, 0.08) : vec3(0.08, 0.32, 0.62);
-                vec3 crestWater = (u_DarkMode == 1) ? vec3(0.45, 0.14, 0.16) : vec3(0.22, 0.58, 0.88);
-                baseColor = mix(deepWater, crestWater, wave * 0.5 + 0.5);
+                // Classic Rippled Steel-Blue Pond Water
+                float w1 = sin(v_Position.x * 3.1 + u_Time * 1.8) * cos(v_Position.z * 3.3 - u_Time * 1.4);
+                float w2 = noise(v_Position.xz * 4.5 + vec2(u_Time * 0.35, -u_Time * 0.25));
+                vec3 deepWater = (u_DarkMode == 1) ? vec3(0.28, 0.12, 0.14) : vec3(0.32, 0.45, 0.66);
+                vec3 crestWater = (u_DarkMode == 1) ? vec3(0.48, 0.20, 0.22) : vec3(0.45, 0.61, 0.84);
+                baseColor = mix(deepWater, crestWater, clamp(w1 * 0.25 + w2 * 0.65 + 0.15, 0.0, 1.0));
             } else if (u_MaterialType == 5) {
-                // Textured Rock / Foliage / Bark micro-noise
-                float n = noise(v_Position.xz * 4.5 + v_Position.y * 3.0);
-                baseColor = baseColor * (0.82 + 0.32 * n);
+                // Textured Bark / Faceted Boulder / Foliage Grain
+                float n = noise(v_Position.xz * 4.2 + v_Position.y * 3.0);
+                baseColor = baseColor * (0.84 + 0.28 * n);
             } else if (u_MaterialType == 6) {
                 // Northern Wilderness Charred Ash & Cracked Earth
                 float n = noise(v_Position.xz * 2.2);
                 float crack = abs(noise(v_Position.xz * 6.0) - 0.5);
-                vec3 ash = mix(vec3(0.16, 0.14, 0.14), vec3(0.26, 0.21, 0.20), n);
-                vec3 ember = vec3(0.42, 0.14, 0.08);
+                vec3 ash = mix(vec3(0.18, 0.15, 0.14), vec3(0.28, 0.22, 0.20), n);
+                vec3 ember = vec3(0.45, 0.16, 0.09);
                 baseColor = mix(ember, ash, smoothstep(0.03, 0.10, crack));
             } else if (u_MaterialType == 7) {
-                // POH Oak Wood Plank Floor
-                float plank = fract(v_Position.x * 1.4);
-                float grain = noise(vec2(v_Position.x * 14.0, v_Position.z * 2.0));
-                float seam = step(0.05, plank);
-                vec3 wood = mix(vec3(0.44, 0.29, 0.16), vec3(0.56, 0.38, 0.22), grain);
-                baseColor = mix(vec3(0.22, 0.14, 0.08), wood, seam);
+                // Oak Wood Plank Floor / Counter / Crates
+                float plank = fract(v_Position.x * 1.6);
+                float grain = noise(vec2(v_Position.x * 14.0, v_Position.z * 2.5));
+                float seam = step(0.06, plank);
+                vec3 wood = mix(vec3(0.43, 0.31, 0.18), vec3(0.56, 0.42, 0.26), grain);
+                baseColor = mix(vec3(0.24, 0.16, 0.09), wood, seam);
+            } else if (u_MaterialType == 8) {
+                // Pitched Wooden Roof Shingles
+                float row = floor((v_Position.y + abs(v_Position.x) * 0.15) * 4.5);
+                float col = floor((v_Position.x + v_Position.z) * 3.0 + mod(row, 2.0) * 0.5);
+                float shade = hash(vec2(col, row));
+                float seamY = step(0.10, fract((v_Position.y + abs(v_Position.x) * 0.15) * 4.5));
+                vec3 shingle = mix(vec3(0.32, 0.26, 0.19), vec3(0.45, 0.37, 0.27), shade);
+                baseColor = mix(vec3(0.19, 0.15, 0.11), shingle, seamY);
+            } else if (u_MaterialType == 9) {
+                // Warm Cream Tudor Plaster with subtle stucco variation
+                float n = noise(v_Position.xy * 3.2 + v_Position.z * 3.2);
+                baseColor = mix(vec3(0.69, 0.65, 0.56), vec3(0.81, 0.77, 0.67), n);
+            } else if (u_MaterialType == 10) {
+                // Interior Bank Checkerboard Stone Tiles
+                float cx = mod(floor(v_Position.x * 1.2), 2.0);
+                float cz = mod(floor(v_Position.z * 1.2), 2.0);
+                float checker = abs(cx - cz);
+                vec3 tileA = vec3(0.48, 0.46, 0.44);
+                vec3 tileB = vec3(0.60, 0.58, 0.56);
+                baseColor = mix(tileA, tileB, checker);
             }
 
-            // Directional Sunlight & Shading
-            vec3 sunDir = normalize(vec3(0.65, 1.0, 0.55));
+            // Classic Overhead Directional Sunlight & Crisp Low-Poly Face Shading
+            vec3 sunDir = normalize(vec3(0.55, 1.0, 0.48));
             vec3 normal = normalize(v_Normal);
             float diffuse = max(dot(normal, sunDir), 0.0);
-            float ambient = 0.36;
-            float rimLight = max(dot(normal, normalize(vec3(-0.5, 0.3, -0.6))), 0.0) * 0.16;
+            float ambient = 0.44;
+            float rimLight = max(dot(normal, normalize(vec3(-0.5, 0.35, -0.5))), 0.0) * 0.14;
 
-            vec3 litColor = baseColor * (ambient + diffuse * 0.76 + rimLight);
+            vec3 litColor = baseColor * (ambient + diffuse * 0.66 + rimLight);
+
+            // Subtle horizon distance fade into the classic dark sky backdrop
+            float distFromCenter = length(v_Position.xz);
+            float fog = smoothstep(32.0, 52.0, distFromCenter);
+            vec3 skyVoid = (u_DarkMode == 1) ? vec3(0.05, 0.02, 0.03) : vec3(0.02, 0.02, 0.03);
+            litColor = mix(litColor, skyVoid, fog * 0.85);
+
             gl_FragColor = vec4(clamp(litColor, 0.0, 1.0), alpha);
         }
     """

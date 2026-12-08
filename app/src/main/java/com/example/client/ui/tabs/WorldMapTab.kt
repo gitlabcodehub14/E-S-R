@@ -82,13 +82,25 @@ fun WorldMapTab(
             .fillMaxSize()
             .background(Color.Black)
     ) {
+        var glViewRef by remember { mutableStateOf<GLSurfaceView?>(null) }
+        DisposableEffect(renderer) {
+            renderer.renderManager.onResume()
+            onDispose {
+                glViewRef?.onPause()
+                renderer.renderManager.onPause()
+                glViewRef = null
+            }
+        }
+
         // OpenGL ES 2.0 3D Viewport
         AndroidView(
             factory = { context ->
                 GLSurfaceView(context).apply {
                     setEGLContextClientVersion(2)
+                    preserveEGLContextOnPause = true
                     setRenderer(renderer)
                     renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+                    glViewRef = this
                 }
             },
             modifier = Modifier.fillMaxSize()

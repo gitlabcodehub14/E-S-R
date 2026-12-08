@@ -65,3 +65,23 @@ sealed class ServerEvent {
     data class AudioCue(val cue: AudioCueType) : ServerEvent()
     data class WildernessThemeChanged(val inWilderness: Boolean) : ServerEvent()
 }
+
+/**
+ * Bridges internal Kotlin packets with the cross-platform [Protocol] wire format in `:shared`.
+ */
+object PacketProtocolBridge {
+    fun toSharedPacket(packet: ClientPacket): com.example.shared.Protocol.Packet? = when (packet) {
+        is ClientPacket.WalkPacket ->
+            com.example.shared.Protocol.PlayerMovePacket(packet.targetX, 0f, packet.targetZ, 0f, true)
+        is ClientPacket.SendChatPacket ->
+            com.example.shared.Protocol.ChatMessagePacket(
+                packet.channel.ordinal,
+                "local",
+                packet.text,
+                System.currentTimeMillis()
+            )
+        is ClientPacket.InteractEntityPacket ->
+            com.example.shared.Protocol.ActionCommandPacket(1, packet.entityId, 0f, 0f, 0)
+        else -> null
+    }
+}

@@ -24,4 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Eldergen-Shattered-Realms"
 
-include(":app")
+include(":app", ":shared")

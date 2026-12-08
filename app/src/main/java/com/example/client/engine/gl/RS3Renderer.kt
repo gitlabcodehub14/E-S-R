@@ -3,6 +3,9 @@ package com.example.client.engine.gl
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
+import com.example.client.renderer.RenderFrameContext
+import com.example.client.renderer.RenderManager
+import com.example.client.renderer.Renderer
 import com.example.server.model.*
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
@@ -20,7 +23,8 @@ sealed class RaycastResult {
 
 data class ScreenProjection(val x: Float, val y: Float, val visible: Boolean)
 
-class RS3Renderer : GLSurfaceView.Renderer {
+class RS3Renderer : GLSurfaceView.Renderer, Renderer {
+    val renderManager = RenderManager(glOperationsEnabled = false)
     private var program = 0
     private val projectionMatrix = FloatArray(16)
     private val viewMatrix = FloatArray(16)
@@ -89,9 +93,17 @@ class RS3Renderer : GLSurfaceView.Renderer {
     private lateinit var coneMesh: MeshData
     private lateinit var sphereMesh: MeshData
     private lateinit var discMesh: MeshData
+    private lateinit var prismMesh: MeshData
+    private lateinit var boulderMesh: MeshData
+    private lateinit var grassTuftMesh: MeshData
+    private lateinit var townArchitecture: TownArchitecture
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES20.glClearColor(0.4f, 0.7f, 1.0f, 1.0f)
+        onContextCreated()
+    }
+
+    override fun onContextCreated() {
+        GLES20.glClearColor(0.02f, 0.02f, 0.03f, 1.0f)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDepthFunc(GLES20.GL_LEQUAL)
         GLES20.glEnable(GLES20.GL_BLEND)
@@ -113,13 +125,34 @@ class RS3Renderer : GLSurfaceView.Renderer {
         }
 
         cubeMesh = MeshBuilder.createCube(1.0f)
-        cylinderMesh = MeshBuilder.createCylinder(14, 0.5f, 1.0f)
-        coneMesh = MeshBuilder.createCone(14, 0.5f, 1.0f)
-        sphereMesh = MeshBuilder.createSphere(8, 12, 0.5f)
-        discMesh = MeshBuilder.createDisc(18, 0.5f)
+        cylinderMesh = MeshBuilder.createCylinder(12, 0.5f, 1.0f)
+        coneMesh = MeshBuilder.createCone(12, 0.5f, 1.0f)
+        sphereMesh = MeshBuilder.createSphere(6, 10, 0.5f)
+        discMesh = MeshBuilder.createDisc(16, 0.5f)
+        prismMesh = MeshBuilder.createTriangularPrism(1.0f, 1.0f, 1.0f)
+        boulderMesh = MeshBuilder.createFacetedBoulder(0.55f)
+        grassTuftMesh = MeshBuilder.createCrossGrassTuft(0.55f, 0.45f)
+
+        townArchitecture = TownArchitecture(
+            cubeMesh = cubeMesh,
+            cylinderMesh = cylinderMesh,
+            coneMesh = coneMesh,
+            sphereMesh = sphereMesh,
+            prismMesh = prismMesh,
+            boulderMesh = boulderMesh,
+            grassTuftMesh = grassTuftMesh,
+            modelMatrix = modelMatrix,
+            drawSubmitted = ::submitDraw
+        )
+
+        renderManager.handleContextCreated()
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+        onViewportChanged(width, height)
+    }
+
+    override fun onViewportChanged(width: Int, height: Int) {
         GLES20.glViewport(0, 0, width, height)
         viewportWidth = width.coerceAtLeast(1)
         viewportHeight = height.coerceAtLeast(1)
@@ -127,14 +160,15 @@ class RS3Renderer : GLSurfaceView.Renderer {
         synchronized(matrixLock) {
             Matrix.perspectiveM(projectionMatrix, 0, 45f, ratio, 0.1f, 500f)
         }
+        renderManager.handleViewportChanged(viewportWidth, viewportHeight)
     }
 
     override fun onDrawFrame(gl: GL10?) {
         val inWilderness = !houseState.inHouse && playerZ < -28f
         when {
-            houseState.inHouse -> GLES20.glClearColor(0.08f, 0.09f, 0.14f, 1.0f)
-            inWilderness || isDarkMode -> GLES20.glClearColor(0.11f, 0.06f, 0.08f, 1.0f)
-            else -> GLES20.glClearColor(0.4f, 0.7f, 1.0f, 1.0f)
+            houseState.inHouse -> GLES20.glClearColor(0.03f, 0.03f, 0.05f, 1.0f)
+            inWilderness || isDarkMode -> GLES20.glClearColor(0.05f, 0.02f, 0.03f, 1.0f)
+            else -> GLES20.glClearColor(0.02f, 0.02f, 0.03f, 1.0f)
         }
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         if (program == 0) return
@@ -191,6 +225,33 @@ class RS3Renderer : GLSurfaceView.Renderer {
         } else {
             drawMainWorld(dt)
         }
+
+        val frameContext = RenderFrameContext(
+            elapsedTimeSec = elapsedTime,
+            deltaTimeSec = dt,
+            viewportWidth = viewportWidth,
+            viewportHeight = viewportHeight,
+            viewProjectionMatrix = vpMatrix.copyOf(),
+            isDarkMode = isDarkMode || inWilderness
+        )
+        renderManager.drawRegisteredAssets(frameContext)
+    }
+
+    override fun onDrawFrame(frameContext: RenderFrameContext) {
+        onDrawFrame(null)
+    }
+
+    override fun onContextLost() {
+        program = 0
+        renderManager.onContextLost()
+    }
+
+    override fun release() {
+        if (program != 0) {
+            GLES20.glDeleteProgram(program)
+            program = 0
+        }
+        renderManager.release()
     }
 
     fun orbitCamera(deltaYaw: Float, deltaPitch: Float, zoomFactor: Float) {
@@ -240,6 +301,27 @@ class RS3Renderer : GLSurfaceView.Renderer {
         drawMainTerrain()
         drawCastleGatehouse()
         drawWildernessDitch()
+        townArchitecture.drawTownBuildingsAndProps(elapsedTime = elapsedTime, isDarkMode = isDarkMode)
+
+        // Ambient patrolling Town Wizard & Bank Guard giving the village authentic medieval life
+        val wizZ = 0.2f + sin(elapsedTime * 0.45f) * 2.2f
+        val wizYaw = if (cos(elapsedTime * 0.45f) >= 0f) 0f else 180f
+        drawArticulatedCharacter(
+            x = -0.9f, z = wizZ, yaw = wizYaw,
+            actionState = ActionState.WALKING, animPhase = elapsedTime * 5.2f,
+            armorR = 0.12f, armorG = 0.44f, armorB = 0.86f,
+            capeR = 0.10f, capeG = 0.36f, capeB = 0.72f,
+            weaponName = "Wizard Staff",
+            isWizard = true
+        )
+        drawArticulatedCharacter(
+            x = -2.35f, z = -3.8f, yaw = 105f,
+            actionState = ActionState.IDLE, animPhase = 0f,
+            armorR = 0.68f, armorG = 0.14f, armorB = 0.14f,
+            capeR = 0.52f, capeG = 0.54f, capeB = 0.58f,
+            weaponName = "Steel Sword",
+            hasShield = true
+        )
 
         // Draw dynamic world entities (trees, rocks, NPCs, boss, booths, loot)
         val entitiesSnapshot = worldEntities
@@ -280,9 +362,10 @@ class RS3Renderer : GLSurfaceView.Renderer {
             drawArticulatedCharacter(
                 x = sx, z = sz, yaw = remote.yaw,
                 actionState = rAction, animPhase = cycle,
-                armorR = 0.18f, armorG = 0.64f, armorB = 0.78f,
-                capeR = 0.88f, capeG = 0.68f, capeB = 0.16f,
-                weaponName = remote.equippedWeapon
+                armorR = 0.14f, armorG = 0.52f, armorB = 0.44f,
+                capeR = 0.84f, capeG = 0.64f, capeB = 0.18f,
+                weaponName = remote.equippedWeapon,
+                hasShield = true
             )
         }
 
@@ -294,14 +377,16 @@ class RS3Renderer : GLSurfaceView.Renderer {
                 ActionState.TELEPORTING -> elapsedTime * 14f
                 ActionState.IDLE -> 0f
             }
-            val armorCol = if (isDarkMode) Triple(0.24f, 0.22f, 0.25f) else Triple(0.18f, 0.36f, 0.68f)
-            val capeCol = if (isDarkMode) Triple(0.68f, 0.08f, 0.10f) else Triple(0.82f, 0.14f, 0.16f)
+            val armorCol = if (isDarkMode) Triple(0.24f, 0.22f, 0.25f) else Triple(0.14f, 0.52f, 0.42f)
+            val capeCol = if (isDarkMode) Triple(0.68f, 0.08f, 0.10f) else Triple(0.28f, 0.36f, 0.72f)
+            val activeTool = if (playerActionState == ActionState.SKILLING) "Woodcutting Hatchet" else equippedWeapon
             drawArticulatedCharacter(
                 x = playerX, z = playerZ, yaw = playerYaw,
                 actionState = playerActionState, animPhase = animCycle,
                 armorR = armorCol.first, armorG = armorCol.second, armorB = armorCol.third,
                 capeR = capeCol.first, capeG = capeCol.second, capeB = capeCol.third,
-                weaponName = equippedWeapon
+                weaponName = activeTool,
+                hasShield = playerActionState != ActionState.SKILLING
             )
         }
     }
@@ -357,46 +442,54 @@ class RS3Renderer : GLSurfaceView.Renderer {
     }
 
     private fun drawMainTerrain() {
-        // Town + Castle Courtyard + Northern Wilderness
+        // Town + Castle Courtyard + Northern Wilderness + Winding Dirt Road & Lower-Right Pond
         for (gx in -6..6) {
             for (gz in -22..6) {
                 val wx = gx * 2.0f
                 val wz = gz * 2.0f
                 val isWilderness = wz < -28f
+                val isMainRoad = (gx == 0 && gz in -13..5) ||
+                    (gx == -1 && gz in -6..2) ||
+                    (gx == 1 && gz in -4..0)
+                val isBankApproach = gx == -1 && gz in -3..-2
+                val isPondBasin = gx in 4..6 && gz in 2..5
                 when {
                     isWilderness -> {
-                        // Wilderness charred ash terrain
                         drawPrimitive(cubeMesh, tx = wx, ty = -0.25f, tz = wz, sx = 2.0f, sy = 0.5f, sz = 2.0f, r = 1f, g = 1f, b = 1f, materialType = 6)
                     }
-                    gx == 0 && gz in -13..5 -> {
-                        // Cobblestone dirt path through town & gatehouse into courtyard
-                        drawPrimitive(cubeMesh, tx = wx, ty = -0.25f, tz = wz, sx = 2.4f, sy = 0.5f, sz = 2.0f, r = 1f, g = 1f, b = 1f, materialType = 2)
+                    isMainRoad || isBankApproach -> {
+                        // Dusty taupe dirt road with pebble speckles
+                        drawPrimitive(cubeMesh, tx = wx, ty = -0.25f, tz = wz, sx = 2.25f, sy = 0.5f, sz = 2.1f, r = 1f, g = 1f, b = 1f, materialType = 2)
                     }
-                    gx == 5 && gz in -5..5 -> {
-                        // Shimmering Water Stream
-                        drawPrimitive(cubeMesh, tx = wx, ty = -0.35f, tz = wz, sx = 2.0f, sy = 0.4f, sz = 2.0f, r = 1f, g = 1f, b = 1f, materialType = 4)
+                    isPondBasin -> {
+                        // Lower-right shimmering pond nestled inside sloped embankment
+                        drawPrimitive(cubeMesh, tx = wx, ty = -0.45f, tz = wz, sx = 2.0f, sy = 0.35f, sz = 2.0f, r = 1f, g = 1f, b = 1f, materialType = 4)
                     }
                     else -> {
-                        // Grass terrain
+                        // Olive-moss meadow grass terrain
                         drawPrimitive(cubeMesh, tx = wx, ty = -0.25f, tz = wz, sx = 2.0f, sy = 0.5f, sz = 2.0f, r = 1f, g = 1f, b = 1f, materialType = 1)
                     }
                 }
             }
         }
 
+        // Angled grassy shoreline embankment rim framing the pond
+        drawPrimitive(cubeMesh, tx = 6.9f, ty = -0.22f, tz = 7.0f, sx = 1.4f, sy = 0.54f, sz = 7.8f, r = 1f, g = 1f, b = 1f, materialType = 1)
+        drawPrimitive(cubeMesh, tx = 9.5f, ty = -0.22f, tz = 2.9f, sx = 6.2f, sy = 0.54f, sz = 1.2f, r = 1f, g = 1f, b = 1f, materialType = 1)
+
         // Courtyard Stone Floor behind castle gatehouse (-14..-26)
         drawPrimitive(cubeMesh, tx = 0f, ty = -0.24f, tz = -20f, sx = 14f, sy = 0.5f, sz = 12f, r = 1f, g = 1f, b = 1f, materialType = 3)
 
-        // Outer grassy hills
+        // Rolling low-poly grassy hills along western & distant perimeter
         val hills = listOf(
-            Triple(-10.5f, -5.0f, 4.2f),
-            Triple(-10.5f, 3.0f, 4.5f),
-            Triple(10.5f, -3.5f, 4.5f),
-            Triple(10.5f, 4.5f, 4.0f)
+            Triple(-11.2f, -5.0f, 4.4f),
+            Triple(-10.8f, 3.2f, 4.6f),
+            Triple(11.4f, -7.5f, 4.4f),
+            Triple(11.4f, 1.0f, 3.8f)
         )
         hills.forEach { (hx, hz, hs) ->
-            drawPrimitive(cubeMesh, tx = hx, ty = 0.35f, tz = hz, sx = hs, sy = 0.8f, sz = hs, r = 1f, g = 1f, b = 1f, materialType = 1)
-            drawPrimitive(cubeMesh, tx = hx, ty = 0.9f, tz = hz, sx = hs * 0.6f, sy = 0.5f, sz = hs * 0.6f, r = 1f, g = 1f, b = 1f, materialType = 1)
+            drawPrimitive(cubeMesh, tx = hx, ty = 0.32f, tz = hz, sx = hs, sy = 0.72f, sz = hs, r = 1f, g = 1f, b = 1f, materialType = 1)
+            drawPrimitive(cubeMesh, tx = hx, ty = 0.78f, tz = hz, sx = hs * 0.62f, sy = 0.48f, sz = hs * 0.62f, r = 1f, g = 1f, b = 1f, materialType = 1)
         }
     }
 
@@ -444,36 +537,43 @@ class RS3Renderer : GLSurfaceView.Renderer {
         when (entity.type) {
             WorldEntityType.OAK_TREE, WorldEntityType.MAGIC_TREE -> {
                 val isMagic = entity.type == WorldEntityType.MAGIC_TREE
-                drawPrimitive(discMesh, tx = entity.x, ty = 0.02f, tz = entity.z, sx = 1.7f, sy = 1f, sz = 1.7f, r = 0.08f, g = 0.10f, b = 0.08f)
+                drawPrimitive(discMesh, tx = entity.x, ty = 0.02f, tz = entity.z, sx = 1.8f, sy = 1f, sz = 1.8f, r = 0.14f, g = 0.16f, b = 0.07f)
                 if (entity.isDepleted) {
-                    // Tree Stump
-                    drawPrimitive(cylinderMesh, tx = entity.x, ty = 0.35f, tz = entity.z, sx = 0.65f, sy = 0.7f, sz = 0.65f, r = 0.45f, g = 0.30f, b = 0.18f, materialType = 5)
+                    drawPrimitive(cylinderMesh, tx = entity.x, ty = 0.35f, tz = entity.z, sx = 0.70f, sy = 0.7f, sz = 0.70f, r = 0.44f, g = 0.31f, b = 0.17f, materialType = 5)
                 } else {
-                    drawPrimitive(cylinderMesh, tx = entity.x, ty = 0.95f, tz = entity.z, sx = 0.48f, sy = 1.9f, sz = 0.48f, r = 0.42f, g = 0.27f, b = 0.16f, materialType = 5)
+                    // Gnarled spreading roots + tapered brown oak trunk
+                    drawPrimitive(coneMesh, tx = entity.x, ty = 0.25f, tz = entity.z, sx = 1.05f, sy = 0.52f, sz = 1.05f, r = 0.38f, g = 0.27f, b = 0.15f, materialType = 5)
+                    drawPrimitive(cylinderMesh, tx = entity.x, ty = 1.0f, tz = entity.z, sx = 0.48f, sy = 1.95f, sz = 0.48f, r = 0.42f, g = 0.29f, b = 0.16f, materialType = 5)
+                    // Fallen brown twigs near tree base matching reference art
+                    drawPrimitive(cubeMesh, tx = entity.x + 0.85f, ty = 0.05f, tz = entity.z + 0.35f, sx = 0.48f, sy = 0.07f, sz = 0.07f, r = 0.34f, g = 0.23f, b = 0.13f, materialType = 5)
+                    drawPrimitive(cubeMesh, tx = entity.x - 0.65f, ty = 0.05f, tz = entity.z + 0.72f, sx = 0.08f, sy = 0.07f, sz = 0.42f, r = 0.34f, g = 0.23f, b = 0.13f, materialType = 5)
+
                     if (isMagic) {
                         val pulse = 0.85f + 0.15f * sin(elapsedTime * 3.5f)
-                        drawPrimitive(sphereMesh, tx = entity.x, ty = 2.3f, tz = entity.z, sx = 2.0f, sy = 1.7f, sz = 2.0f, r = 0.26f * pulse, g = 0.38f * pulse, b = 0.88f, materialType = 5)
-                        drawPrimitive(sphereMesh, tx = entity.x - 0.5f, ty = 2.0f, tz = entity.z + 0.4f, sx = 1.2f, sy = 1.1f, sz = 1.2f, r = 0.48f, g = 0.28f, b = 0.92f)
+                        drawPrimitive(boulderMesh, tx = entity.x, ty = 2.35f, tz = entity.z, sx = 2.1f, sy = 1.75f, sz = 2.1f, r = 0.26f * pulse, g = 0.38f * pulse, b = 0.88f, materialType = 5)
+                        drawPrimitive(boulderMesh, tx = entity.x - 0.5f, ty = 2.0f, tz = entity.z + 0.4f, sx = 1.25f, sy = 1.1f, sz = 1.25f, r = 0.48f, g = 0.28f, b = 0.92f)
                     } else {
-                        val g1 = if (isDarkMode) Triple(0.14f, 0.26f, 0.13f) else Triple(0.16f, 0.48f, 0.16f)
-                        val g2 = if (isDarkMode) Triple(0.18f, 0.32f, 0.16f) else Triple(0.22f, 0.58f, 0.20f)
-                        drawPrimitive(coneMesh, tx = entity.x, ty = 1.95f, tz = entity.z, sx = 2.0f, sy = 1.45f, sz = 2.0f, r = g1.first, g = g1.second, b = g1.third, materialType = 5)
-                        drawPrimitive(coneMesh, tx = entity.x, ty = 2.75f, tz = entity.z, sx = 1.45f, sy = 1.25f, sz = 1.45f, r = g2.first, g = g2.second, b = g2.third, materialType = 5)
-                        drawPrimitive(coneMesh, tx = entity.x, ty = 3.45f, tz = entity.z, sx = 0.95f, sy = 1.0f, sz = 0.95f, r = g2.first * 1.1f, g = g2.second * 1.1f, b = g2.third * 1.1f, materialType = 5)
+                        // Lush multi-lobed low-poly olive forest foliage crown
+                        val c1 = if (isDarkMode) Triple(0.18f, 0.28f, 0.10f) else Triple(0.24f, 0.38f, 0.12f)
+                        val c2 = if (isDarkMode) Triple(0.22f, 0.34f, 0.12f) else Triple(0.30f, 0.46f, 0.14f)
+                        drawPrimitive(boulderMesh, tx = entity.x, ty = 2.25f, tz = entity.z, sx = 2.3f, sy = 1.65f, sz = 2.2f, r = c1.first, g = c1.second, b = c1.third, materialType = 5)
+                        drawPrimitive(boulderMesh, tx = entity.x - 0.42f, ty = 2.45f, tz = entity.z + 0.35f, sx = 1.45f, sy = 1.35f, sz = 1.45f, r = c2.first, g = c2.second, b = c2.third, materialType = 5)
+                        drawPrimitive(boulderMesh, tx = entity.x + 0.45f, ty = 2.55f, tz = entity.z - 0.30f, sx = 1.35f, sy = 1.25f, sz = 1.35f, r = c2.first * 1.05f, g = c2.second * 1.05f, b = c2.third, materialType = 5)
+                        drawPrimitive(boulderMesh, tx = entity.x, ty = 2.95f, tz = entity.z, sx = 1.3f, sy = 1.05f, sz = 1.3f, r = c2.first * 1.12f, g = c2.second * 1.12f, b = c2.third * 1.1f, materialType = 5)
                     }
                 }
             }
             WorldEntityType.IRON_ROCK, WorldEntityType.RUNITE_ROCK -> {
-                drawPrimitive(discMesh, tx = entity.x, ty = 0.02f, tz = entity.z, sx = 1.4f, sy = 1f, sz = 1.4f, r = 0.08f, g = 0.10f, b = 0.10f)
-                drawPrimitive(sphereMesh, tx = entity.x, ty = 0.4f, tz = entity.z, sx = 1.35f, sy = 0.95f, sz = 1.2f, r = 0.46f, g = 0.50f, b = 0.54f, materialType = 5)
-                drawPrimitive(cubeMesh, tx = entity.x + 0.35f, ty = 0.28f, tz = entity.z + 0.25f, sx = 0.65f, sy = 0.55f, sz = 0.6f, r = 0.38f, g = 0.42f, b = 0.46f, materialType = 5)
+                drawPrimitive(discMesh, tx = entity.x, ty = 0.02f, tz = entity.z, sx = 1.45f, sy = 1f, sz = 1.45f, r = 0.14f, g = 0.16f, b = 0.08f)
+                drawPrimitive(boulderMesh, tx = entity.x, ty = 0.42f, tz = entity.z, sx = 1.35f, sy = 1.05f, sz = 1.25f, r = 0.46f, g = 0.48f, b = 0.50f, materialType = 5)
+                drawPrimitive(boulderMesh, tx = entity.x + 0.48f, ty = 0.24f, tz = entity.z + 0.30f, sx = 0.62f, sy = 0.52f, sz = 0.58f, r = 0.40f, g = 0.42f, b = 0.45f, materialType = 5)
                 if (!entity.isDepleted) {
                     val isRunite = entity.type == WorldEntityType.RUNITE_ROCK
                     val oreR = if (isRunite) 0.18f else 0.58f
                     val oreG = if (isRunite) 0.78f else 0.36f
                     val oreB = if (isRunite) 0.92f else 0.24f
-                    drawPrimitive(cubeMesh, tx = entity.x - 0.18f, ty = 0.72f, tz = entity.z + 0.16f, sx = 0.34f, sy = 0.32f, sz = 0.34f, r = oreR, g = oreG, b = oreB)
-                    drawPrimitive(cubeMesh, tx = entity.x + 0.22f, ty = 0.62f, tz = entity.z - 0.15f, sx = 0.26f, sy = 0.26f, sz = 0.26f, r = oreR, g = oreG, b = oreB)
+                    drawPrimitive(boulderMesh, tx = entity.x - 0.18f, ty = 0.72f, tz = entity.z + 0.16f, sx = 0.36f, sy = 0.32f, sz = 0.36f, r = oreR, g = oreG, b = oreB)
+                    drawPrimitive(boulderMesh, tx = entity.x + 0.22f, ty = 0.62f, tz = entity.z - 0.15f, sx = 0.28f, sy = 0.26f, sz = 0.28f, r = oreR, g = oreG, b = oreB)
                 }
             }
             WorldEntityType.CASTLE_GUARD -> {
@@ -481,9 +581,10 @@ class RS3Renderer : GLSurfaceView.Renderer {
                     drawArticulatedCharacter(
                         x = entity.x, z = entity.z, yaw = 180f,
                         actionState = ActionState.IDLE, animPhase = elapsedTime * 2f,
-                        armorR = 0.62f, armorG = 0.65f, armorB = 0.70f,
-                        capeR = 0.75f, capeG = 0.15f, capeB = 0.15f,
-                        weaponName = "Bronze Scimitar"
+                        armorR = 0.70f, armorG = 0.15f, armorB = 0.15f,
+                        capeR = 0.54f, capeG = 0.56f, capeB = 0.60f,
+                        weaponName = "Steel Sword",
+                        hasShield = true
                     )
                 }
             }
@@ -491,18 +592,17 @@ class RS3Renderer : GLSurfaceView.Renderer {
                 if (!entity.isDepleted) {
                     val now = System.currentTimeMillis()
                     if (now < entity.cleaveWarningUntil) {
-                        // Red ground ring warning for Cleave Slam special attack
                         val pulse = 1.0f + 0.18f * sin(elapsedTime * 16f)
                         drawPrimitive(discMesh, tx = entity.x, ty = 0.04f, tz = entity.z, sx = 4.6f * pulse, sy = 1f, sz = 4.6f * pulse, r = 0.95f, g = 0.12f, b = 0.12f, alpha = 0.65f)
                     }
-                    // Imposing Level-85 Boss Model (1.6x scale)
                     drawArticulatedCharacter(
                         x = entity.x, z = entity.z, yaw = 180f,
                         actionState = ActionState.FIGHTING, animPhase = elapsedTime * 4f,
                         armorR = 0.16f, armorG = 0.14f, armorB = 0.18f,
                         capeR = 0.85f, capeG = 0.08f, capeB = 0.10f,
                         weaponName = "Dragon Scimitar",
-                        scale = 1.6f
+                        scale = 1.6f,
+                        hasShield = true
                     )
                 }
             }
@@ -510,8 +610,8 @@ class RS3Renderer : GLSurfaceView.Renderer {
                 drawArticulatedCharacter(
                     x = entity.x, z = entity.z, yaw = 45f,
                     actionState = ActionState.IDLE, animPhase = 0f,
-                    armorR = 0.22f, armorG = 0.52f, armorB = 0.26f,
-                    capeR = 0.85f, capeG = 0.72f, capeB = 0.18f,
+                    armorR = 0.24f, armorG = 0.48f, armorB = 0.26f,
+                    capeR = 0.78f, capeG = 0.66f, capeB = 0.22f,
                     weaponName = ""
                 )
             }
@@ -519,20 +619,21 @@ class RS3Renderer : GLSurfaceView.Renderer {
                 drawArticulatedCharacter(
                     x = entity.x, z = entity.z, yaw = 195f,
                     actionState = ActionState.IDLE, animPhase = 0f,
-                    armorR = 0.78f, armorG = 0.70f, armorB = 0.26f,
+                    armorR = 0.55f, armorG = 0.56f, armorB = 0.58f,
                     capeR = 0.14f, capeG = 0.32f, capeB = 0.76f,
-                    weaponName = "Rune Scimitar"
+                    weaponName = "Rune Scimitar",
+                    hasShield = true
                 )
             }
             WorldEntityType.BANK_BOOTH -> {
-                drawPrimitive(cubeMesh, tx = entity.x, ty = 0.6f, tz = entity.z, sx = 2.6f, sy = 1.2f, sz = 1.2f, r = 0.56f, g = 0.54f, b = 0.52f, materialType = 3)
-                drawPrimitive(cubeMesh, tx = entity.x, ty = 1.25f, tz = entity.z, sx = 2.8f, sy = 0.18f, sz = 1.35f, r = 0.88f, g = 0.72f, b = 0.22f)
-                // Banker NPC behind booth
+                drawPrimitive(cubeMesh, tx = entity.x, ty = 0.58f, tz = entity.z, sx = 2.5f, sy = 1.15f, sz = 0.95f, r = 0.45f, g = 0.30f, b = 0.16f, materialType = 7)
+                drawPrimitive(cubeMesh, tx = entity.x, ty = 1.18f, tz = entity.z, sx = 2.65f, sy = 0.14f, sz = 1.1f, r = 0.76f, g = 0.64f, b = 0.24f)
+                // Banker NPC in blue tunic behind counter
                 drawArticulatedCharacter(
-                    x = entity.x, z = entity.z - 0.85f, yaw = 180f,
+                    x = entity.x, z = entity.z - 0.80f, yaw = 180f,
                     actionState = ActionState.IDLE, animPhase = 0f,
-                    armorR = 0.28f, armorG = 0.22f, armorB = 0.45f,
-                    capeR = 0.45f, capeG = 0.20f, capeB = 0.65f,
+                    armorR = 0.18f, armorG = 0.42f, armorB = 0.80f,
+                    capeR = 0.32f, capeG = 0.24f, capeB = 0.45f,
                     weaponName = ""
                 )
             }
@@ -616,60 +717,93 @@ class RS3Renderer : GLSurfaceView.Renderer {
         capeG: Float,
         capeB: Float,
         weaponName: String,
-        scale: Float = 1.0f
+        scale: Float = 1.0f,
+        hasShield: Boolean = false,
+        isWizard: Boolean = false
     ) {
         val isSwinging = actionState == ActionState.FIGHTING || actionState == ActionState.SKILLING || actionState == ActionState.BUILDING
         val isWalking = actionState == ActionState.WALKING
 
         val legSwing = if (isWalking) sin(animPhase) * 32f else 0f
-        val leftArmSwing = if (isWalking) -sin(animPhase) * 28f else 0f
+        val leftArmSwing = if (isWalking) -sin(animPhase) * 26f else 0f
         val rightArmSwing = when {
             isSwinging -> -45f + sin(animPhase) * 52f
-            isWalking -> sin(animPhase) * 28f
+            isWalking -> sin(animPhase) * 26f
             else -> 0f
         }
         val bob = if (isWalking) abs(sin(animPhase)) * 0.06f * scale else 0f
 
         // Ground Drop Shadow
-        drawPrimitive(discMesh, tx = x, ty = 0.02f, tz = z, sx = 1.05f * scale, sy = 1f, sz = 1.05f * scale, r = 0.06f, g = 0.08f, b = 0.06f)
+        drawPrimitive(discMesh, tx = x, ty = 0.02f, tz = z, sx = 1.05f * scale, sy = 1f, sz = 1.05f * scale, r = 0.08f, g = 0.09f, b = 0.06f)
 
         // Teleport Channeling Glow Ring
         if (actionState == ActionState.TELEPORTING) {
             drawPrimitive(cylinderMesh, tx = x, ty = 1.2f * scale, tz = z, sx = 1.3f * scale, sy = 2.4f * scale, sz = 1.3f * scale, r = 0.25f, g = 0.78f, b = 1.0f, alpha = 0.42f)
         }
 
-        // Legs
-        drawCharacterPart(cylinderMesh, x, 0f, z, yaw, -0.15f * scale, 0.72f * scale, 0f, legSwing, -0.36f * scale, 0.22f * scale, 0.72f * scale, 0.24f * scale, 0.22f, 0.20f, 0.24f)
-        drawCharacterPart(cylinderMesh, x, 0f, z, yaw, 0.15f * scale, 0.72f * scale, 0f, -legSwing, -0.36f * scale, 0.22f * scale, 0.72f * scale, 0.24f * scale, 0.22f, 0.20f, 0.24f)
+        // Legs (or long wizard robe skirt)
+        if (isWizard) {
+            drawCharacterPart(coneMesh, x, bob, z, yaw, 0f, 0.55f * scale, 0f, 0f, 0f, 0.72f * scale, 1.08f * scale, 0.62f * scale, armorR, armorG, armorB)
+        } else {
+            drawCharacterPart(cylinderMesh, x, 0f, z, yaw, -0.15f * scale, 0.72f * scale, 0f, legSwing, -0.36f * scale, 0.22f * scale, 0.72f * scale, 0.24f * scale, 0.24f, 0.22f, 0.22f)
+            drawCharacterPart(cylinderMesh, x, 0f, z, yaw, 0.15f * scale, 0.72f * scale, 0f, -legSwing, -0.36f * scale, 0.22f * scale, 0.72f * scale, 0.24f * scale, 0.24f, 0.22f, 0.22f)
+            // Brown boots
+            drawCharacterPart(cubeMesh, x, 0f, z, yaw, -0.15f * scale, 0.72f * scale, -0.04f * scale, legSwing, -0.66f * scale, 0.24f * scale, 0.16f * scale, 0.30f * scale, 0.38f, 0.24f, 0.12f)
+            drawCharacterPart(cubeMesh, x, 0f, z, yaw, 0.15f * scale, 0.72f * scale, -0.04f * scale, -legSwing, -0.66f * scale, 0.24f * scale, 0.16f * scale, 0.30f * scale, 0.38f, 0.24f, 0.12f)
+        }
 
         // Torso
         drawCharacterPart(cubeMesh, x, bob, z, yaw, 0f, 1.08f * scale, 0f, 0f, 0f, 0.56f * scale, 0.70f * scale, 0.34f * scale, armorR, armorG, armorB)
 
-        // Back Cape
-        val capeFlutter = 10f + (if (isWalking) abs(sin(animPhase)) * 14f else 0f)
-        drawCharacterPart(cubeMesh, x, bob, z, yaw, 0f, 1.38f * scale, 0.22f * scale, capeFlutter, -0.45f * scale, 0.48f * scale, 0.90f * scale, 0.07f * scale, capeR, capeG, capeB)
+        // Adventurer Cape on back (with trim stripe)
+        if (!isWizard) {
+            val capeFlutter = 12f + (if (isWalking) abs(sin(animPhase)) * 14f else 0f)
+            drawCharacterPart(cubeMesh, x, bob, z, yaw, 0f, 1.38f * scale, 0.22f * scale, capeFlutter, -0.45f * scale, 0.50f * scale, 0.92f * scale, 0.06f * scale, capeR, capeG, capeB)
+            drawCharacterPart(cubeMesh, x, bob, z, yaw, 0f, 1.38f * scale, 0.25f * scale, capeFlutter, -0.46f * scale, 0.22f * scale, 0.82f * scale, 0.03f * scale, 0.88f, 0.72f, 0.22f)
+        }
 
         // Arms
         drawCharacterPart(cylinderMesh, x, bob, z, yaw, -0.38f * scale, 1.36f * scale, 0f, leftArmSwing, -0.28f * scale, 0.19f * scale, 0.62f * scale, 0.19f * scale, armorR * 0.9f, armorG * 0.9f, armorB * 0.9f)
         drawCharacterPart(cylinderMesh, x, bob, z, yaw, 0.38f * scale, 1.36f * scale, 0f, rightArmSwing, -0.28f * scale, 0.19f * scale, 0.62f * scale, 0.19f * scale, armorR * 0.9f, armorG * 0.9f, armorB * 0.9f)
 
-        // Weapon in Right Hand
-        if (weaponName.isNotBlank()) {
-            val (bladeR, bladeG, bladeB) = when {
-                weaponName.contains("Dragon", ignoreCase = true) -> Triple(0.88f, 0.16f, 0.18f)
-                weaponName.contains("Rune", ignoreCase = true) -> Triple(0.24f, 0.76f, 0.88f)
-                weaponName.contains("Bronze", ignoreCase = true) -> Triple(0.76f, 0.48f, 0.22f)
-                else -> Triple(0.86f, 0.90f, 0.95f)
-            }
-            // Gold Crossguard
-            drawCharacterPart(cubeMesh, x, bob, z, yaw, 0.40f * scale, 1.36f * scale, -0.18f * scale, rightArmSwing - 55f, -0.58f * scale, 0.22f * scale, 0.06f * scale, 0.08f * scale, 0.88f, 0.72f, 0.20f)
-            // Blade
-            drawCharacterPart(cubeMesh, x, bob, z, yaw, 0.40f * scale, 1.36f * scale, -0.18f * scale, rightArmSwing - 55f, -0.98f * scale, 0.09f * scale, 0.76f * scale, 0.05f * scale, bladeR, bladeG, bladeB)
+        // Optional Wooden Round Shield with Iron Rim on Left Arm
+        if (hasShield && !isWizard) {
+            drawCharacterPart(cylinderMesh, x, bob, z, yaw, -0.50f * scale, 1.24f * scale, -0.06f * scale, leftArmSwing, -0.24f * scale, 0.10f * scale, 0.56f * scale, 0.56f * scale, 0.44f, 0.28f, 0.14f)
+            drawCharacterPart(cubeMesh, x, bob, z, yaw, -0.52f * scale, 1.24f * scale, -0.06f * scale, leftArmSwing, -0.24f * scale, 0.12f * scale, 0.18f * scale, 0.18f * scale, 0.68f, 0.70f, 0.74f)
         }
 
-        // Head & Helmet Crest
+        // Right-Hand Weapon / Axe / Wizard Staff
+        if (weaponName.isNotBlank()) {
+            when {
+                weaponName.contains("Staff", ignoreCase = true) -> {
+                    drawCharacterPart(cylinderMesh, x, bob, z, yaw, 0.40f * scale, 1.36f * scale, -0.14f * scale, rightArmSwing - 18f, -0.35f * scale, 0.08f * scale, 1.65f * scale, 0.08f * scale, 0.46f, 0.30f, 0.16f)
+                }
+                weaponName.contains("Hatchet", ignoreCase = true) -> {
+                    drawCharacterPart(cylinderMesh, x, bob, z, yaw, 0.40f * scale, 1.36f * scale, -0.18f * scale, rightArmSwing - 55f, -0.55f * scale, 0.08f * scale, 0.72f * scale, 0.08f * scale, 0.45f, 0.29f, 0.15f)
+                    drawCharacterPart(cubeMesh, x, bob, z, yaw, 0.40f * scale, 1.36f * scale, -0.24f * scale, rightArmSwing - 55f, -0.82f * scale, 0.07f * scale, 0.24f * scale, 0.28f * scale, 0.68f, 0.72f, 0.76f)
+                }
+                else -> {
+                    val (bladeR, bladeG, bladeB) = when {
+                        weaponName.contains("Dragon", ignoreCase = true) -> Triple(0.88f, 0.16f, 0.18f)
+                        weaponName.contains("Rune", ignoreCase = true) -> Triple(0.24f, 0.76f, 0.88f)
+                        weaponName.contains("Bronze", ignoreCase = true) -> Triple(0.76f, 0.48f, 0.22f)
+                        else -> Triple(0.82f, 0.86f, 0.90f)
+                    }
+                    drawCharacterPart(cubeMesh, x, bob, z, yaw, 0.40f * scale, 1.36f * scale, -0.18f * scale, rightArmSwing - 55f, -0.58f * scale, 0.22f * scale, 0.06f * scale, 0.08f * scale, 0.88f, 0.72f, 0.20f)
+                    drawCharacterPart(cubeMesh, x, bob, z, yaw, 0.40f * scale, 1.36f * scale, -0.18f * scale, rightArmSwing - 55f, -0.98f * scale, 0.09f * scale, 0.76f * scale, 0.05f * scale, bladeR, bladeG, bladeB)
+                }
+            }
+        }
+
+        // Head + Pointed Wizard Hat OR Knight Helmet
         drawCharacterPart(sphereMesh, x, bob, z, yaw, 0f, 1.62f * scale, 0f, 0f, 0f, 0.40f * scale, 0.42f * scale, 0.40f * scale, 0.92f, 0.76f, 0.62f)
-        drawCharacterPart(coneMesh, x, bob, z, yaw, 0f, 1.82f * scale, 0f, 0f, 0f, 0.44f * scale, 0.30f * scale, 0.44f * scale, armorR, armorG, armorB)
+        if (isWizard) {
+            // Wide brim + tall pointed blue wizard hat
+            drawCharacterPart(cylinderMesh, x, bob, z, yaw, 0f, 1.80f * scale, 0f, 0f, 0f, 0.86f * scale, 0.06f * scale, 0.86f * scale, armorR, armorG, armorB)
+            drawCharacterPart(coneMesh, x, bob, z, yaw, 0f, 2.08f * scale, 0f, 0f, 0f, 0.48f * scale, 0.58f * scale, 0.48f * scale, armorR, armorG, armorB)
+        } else {
+            drawCharacterPart(coneMesh, x, bob, z, yaw, 0f, 1.82f * scale, 0f, 0f, 0f, 0.44f * scale, 0.30f * scale, 0.44f * scale, 0.52f, 0.54f, 0.56f)
+        }
     }
 
     private fun drawCharacterPart(
