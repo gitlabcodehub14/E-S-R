@@ -7,4 +7,16 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+
+    <!-- Eldergen-Shattered-Realms 2020+ Theme Palette -->
+    <color name="eldergen_obsidian_surface">#FF141B24</color>
+    <color name="eldergen_obsidian_deep">#FF0D131C</color>
+    <color name="eldergen_stone_surface">#FF221C16</color>
+    <color name="eldergen_stone_border">#FF6D5344</color>
+    <color name="eldergen_glass_border">#FF47607A</color>
+    <color name="eldergen_gold_accent">#FFFFD54F</color>
+    <color name="eldergen_cyan_telemetry">#FF80DEEA</color>
+    <color name="eldergen_emerald_xp">#FF69F0AE</color>
+    <color name="eldergen_crimson_alert">#FFD50000</color>
+    <color name="eldergen_arcane_violet">#FFCE93D8</color>
 </resources>

@@ -124,11 +124,17 @@ object ItemCatalog {
     val BRONZE_SCIMITAR = Item("bronze_scimitar", "Bronze Scimitar", "A curved bronze blade.", ItemCategory.WEAPON, 60L, "scimitar_bronze", isEquippable = true, slot = EquipmentSlot.WEAPON, statBonus = 12)
     val RUNE_SCIMITAR = Item("rune_scimitar", "Rune Scimitar", "A razor-sharp runite scimitar.", ItemCategory.WEAPON, 1200L, "scimitar_rune", isEquippable = true, slot = EquipmentSlot.WEAPON, statBonus = 36)
     val DRAGON_SCIMITAR = Item("dragon_scimitar", "Dragon Scimitar", "A legendary crimson dragon blade.", ItemCategory.WEAPON, 6500L, "scimitar_dragon", isEquippable = true, slot = EquipmentSlot.WEAPON, statBonus = 68)
+    val OBSIDIAN_EDGE = Item("obsidian_edge", "Obsidian Greatedge", "Heavy volcanic shard blade forged in the Dark Citadel.", ItemCategory.WEAPON, 8400L, "scimitar_dragon", isEquippable = true, slot = EquipmentSlot.WEAPON, statBonus = 76)
     val IRON_PLATEBODY = Item("iron_platebody", "Iron Platebody", "Sturdy torso armor.", ItemCategory.ARMOR, 220L, "platebody", isEquippable = true, slot = EquipmentSlot.BODY, statBonus = 18)
+    val CITADEL_KITESHIELD = Item("citadel_kiteshield", "Citadel Kiteshield", "Crested oak-and-steel heater shield.", ItemCategory.ARMOR, 950L, "platebody", isEquippable = true, slot = EquipmentSlot.SHIELD, statBonus = 24)
+    val VANGUARD_HELM = Item("vanguard_helm", "Vanguard Greathelm", "Riveted steel helm worn by Eldergen Wardens.", ItemCategory.ARMOR, 640L, "platebody", isEquippable = true, slot = EquipmentSlot.HELMET, statBonus = 16)
+    val TRAVELER_CLOAK = Item("traveler_cloak", "Gold-Trimmed Cloak", "Emerald and gold adventurer mantle.", ItemCategory.ARMOR, 450L, "platebody", isEquippable = true, slot = EquipmentSlot.CAPE, statBonus = 10)
     val LOGS = Item("logs", "Logs", "Freshly chopped oak logs.", ItemCategory.MATERIAL, 25L, "logs")
     val MAGIC_LOGS = Item("magic_logs", "Magic Logs", "Shimmering arcane timber from the Wilderness.", ItemCategory.MATERIAL, 240L, "magic_logs")
     val IRON_ORE = Item("iron_ore", "Iron Ore", "Raw iron ore mined from rocks.", ItemCategory.MATERIAL, 40L, "iron_ore")
     val RUNITE_ORE = Item("runite_ore", "Runite Ore", "High-grade cyan ore from the Wilderness.", ItemCategory.MATERIAL, 420L, "runite_ore")
+    val WYVERN_SCALE = Item("wyvern_scale", "Shadow Wyvern Scale", "Midnight scale prized by citadel armorsmiths.", ItemCategory.MATERIAL, 780L, "runite_ore")
+    val DRAKE_FANG = Item("drake_fang", "Crimson Drake Fang", "Searing draconic trophy from deep Northlands.", ItemCategory.MATERIAL, 1650L, "loot_key")
     val LAW_RUNE = Item("law_rune", "Law Rune", "Used for teleportation spells.", ItemCategory.RUNE, 45L, "rune_law", stackable = true)
     val FIRE_RUNE = Item("fire_rune", "Fire Rune", "Used for elemental fire spells.", ItemCategory.RUNE, 12L, "rune_fire", stackable = true)
     val AIR_RUNE = Item("air_rune", "Air Rune", "Used for wind and strike spells.", ItemCategory.RUNE, 10L, "rune_air", stackable = true)
@@ -136,8 +142,9 @@ object ItemCatalog {
     val LOOT_KEY = Item("loot_key", "Loot Key", "Redeem at the Loot Chest near the Bank.", ItemCategory.KEY, 1000L, "loot_key")
 
     val ALL_TRADEABLE = listOf(
-        RUNE_SCIMITAR, DRAGON_SCIMITAR, SHARK, BRONZE_SCIMITAR,
-        IRON_PLATEBODY, LOGS, MAGIC_LOGS, IRON_ORE, RUNITE_ORE,
+        RUNE_SCIMITAR, DRAGON_SCIMITAR, OBSIDIAN_EDGE, SHARK, BRONZE_SCIMITAR,
+        IRON_PLATEBODY, CITADEL_KITESHIELD, VANGUARD_HELM, TRAVELER_CLOAK,
+        LOGS, MAGIC_LOGS, IRON_ORE, RUNITE_ORE, WYVERN_SCALE, DRAKE_FANG,
         LAW_RUNE, FIRE_RUNE, AIR_RUNE, BONES
     )
 
@@ -164,6 +171,12 @@ enum class WorldEntityType {
     RUNITE_ROCK,
     CASTLE_GUARD,
     DARK_KNIGHT_BOSS,
+    BRIAR_GOBLIN,
+    ASHEN_SKELETON,
+    MOSS_GIANT,
+    SHADOW_WYVERN,
+    OBSIDIAN_GARGOYLE,
+    CRIMSON_DRAKE,
     SHOPKEEPER,
     CAPTAIN_ROWAN,
     BANK_BOOTH,
@@ -325,3 +338,91 @@ data class DialogueState(
     val message: String,
     val options: List<Pair<String, () -> Unit>>
 )
+
+enum class HudLayoutMode(val label: String, val subtitle: String) {
+    MODERN_RIBBON("2020+ Ribbon", "Floating obsidian docks & top ribbon bar"),
+    CLASSIC_STONE("Classic Stone", "Traditional framed bottom-right tablet bar"),
+    MINIMAL_FOCUS("Minimal Arena", "Compact bossing/PvP telemetry overlay")
+}
+
+enum class RenderVisualStyle(
+    val title: String,
+    val shaderStyleCode: Int,
+    val description: String
+) {
+    VIBRANT_HD_2020("2020+ Enhanced HD", 1, "Specular rim highlights, water shimmer & crisp shadows"),
+    CLASSIC_EARTHY("Classic Meadow", 0, "Warm flat-shaded nostalgia with clean horizon"),
+    CITADEL_DUSK("Citadel Dusk", 2, "Warm torch amber lighting & deeper slate ambient"),
+    ARCANE_TWILIGHT("Arcane Twilight", 3, "Cool astral rim glow & high-contrast wilderness depth")
+}
+
+data class CreatureBestiaryEntry(
+    val type: WorldEntityType,
+    val name: String,
+    val combatLevel: Int,
+    val maxHp: Int,
+    val maxHit: Int,
+    val weakness: String,
+    val biome: String,
+    val aggressive: Boolean,
+    val description: String,
+    val rareDropName: String,
+    val primaryColorHex: Long,
+    val accentColorHex: Long
+)
+
+data class SlayerTaskState(
+    val monsterType: WorldEntityType = WorldEntityType.BRIAR_GOBLIN,
+    val monsterName: String = "Briar Goblin",
+    val remaining: Int = 5,
+    val total: Int = 5,
+    val streak: Int = 0,
+    val slayerPoints: Int = 15
+)
+
+data class LootDropEntry(
+    val id: String,
+    val sourceName: String,
+    val itemName: String,
+    val quantity: Int,
+    val estimatedGp: Long,
+    val isRare: Boolean,
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+data class ClanMemberEntry(
+    val name: String,
+    val rank: String,
+    val worldLabel: String,
+    val combatLevel: Int,
+    val isOnline: Boolean
+)
+
+data class RealmWorldEntry(
+    val worldNumber: Int,
+    val name: String,
+    val region: String,
+    val population: Int,
+    val pingMs: Int,
+    val activity: String
+)
+
+data class AchievementMilestone(
+    val id: String,
+    val title: String,
+    val category: String,
+    val description: String,
+    val current: Int,
+    val target: Int,
+    val rewardPoints: Int
+)
+
+data class EngineTelemetrySnapshot(
+    val fps: Float = 60f,
+    val serverTickNumber: Long = 0L,
+    val cacheEntriesLoaded: Int = 0,
+    val cacheRevision: Int = 2026,
+    val packetCount: Long = 0L,
+    val activeStyle: RenderVisualStyle = RenderVisualStyle.VIBRANT_HD_2020
+)
+

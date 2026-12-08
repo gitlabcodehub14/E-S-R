@@ -59,6 +59,13 @@ class RS3Renderer : GLSurfaceView.Renderer, Renderer {
     @Volatile var worldEntities: List<WorldEntity> = emptyList()
     @Volatile var remotePlayers: List<Player> = emptyList()
     @Volatile var projectiles: List<MagicProjectile> = emptyList()
+    @Volatile var selectedTargetId: String? = null
+    @Volatile var visualStyle: RenderVisualStyle = RenderVisualStyle.VIBRANT_HD_2020
+    @Volatile var showEntityOutlines = true
+    @Volatile var showTileMarkers = true
+    @Volatile var showLootBeams = true
+    @Volatile var showAtmosphericParticles = true
+    var onFpsSample: ((Float) -> Unit)? = null
 
     // Click indicator (red X on ground)
     @Volatile var clickMarkerX = 0f
@@ -67,6 +74,8 @@ class RS3Renderer : GLSurfaceView.Renderer, Renderer {
 
     private var elapsedTime = 0f
     private var lastFrameNanos = System.nanoTime()
+    private var fpsAccumTime = 0f
+    private var fpsFrameCount = 0
 
     // Smoothed remote player positions
     private val smoothedRemotePos = mutableMapOf<String, Pair<Float, Float>>()
@@ -82,6 +91,7 @@ class RS3Renderer : GLSurfaceView.Renderer, Renderer {
     private var colorTintLoc = 0
     private var materialTypeLoc = 0
     private var darkModeLoc = 0
+    private var visualStyleLoc = 0
     private var timeLoc = 0
     private var posLoc = 0
     private var normLoc = 0
@@ -97,6 +107,8 @@ class RS3Renderer : GLSurfaceView.Renderer, Renderer {
     private lateinit var boulderMesh: MeshData
     private lateinit var grassTuftMesh: MeshData
     private lateinit var townArchitecture: TownArchitecture
+    private lateinit var creatureModelsRenderer: CreatureModelsRenderer
+    private var atmosphericPlugin: AtmosphericPluginRenderer? = null
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         onContextCreated()
@@ -117,6 +129,7 @@ class RS3Renderer : GLSurfaceView.Renderer, Renderer {
             colorTintLoc = GLES20.glGetUniformLocation(program, "u_ColorTint")
             materialTypeLoc = GLES20.glGetUniformLocation(program, "u_MaterialType")
             darkModeLoc = GLES20.glGetUniformLocation(program, "u_DarkMode")
+            visualStyleLoc = GLES20.glGetUniformLocation(program, "u_VisualStyle")
             timeLoc = GLES20.glGetUniformLocation(program, "u_Time")
 
             posLoc = GLES20.glGetAttribLocation(program, "a_Position")
@@ -144,6 +157,24 @@ class RS3Renderer : GLSurfaceView.Renderer, Renderer {
             modelMatrix = modelMatrix,
             drawSubmitted = ::submitDraw
         )
+
+        creatureModelsRenderer = CreatureModelsRenderer(
+            cubeMesh = cubeMesh,
+            cylinderMesh = cylinderMesh,
+            coneMesh = coneMesh,
+            sphereMesh = sphereMesh,
+            discMesh = discMesh,
+            prismMesh = prismMesh,
+            boulderMesh = boulderMesh,
+            modelMatrix = modelMatrix,
+            drawSubmitted = ::submitDraw
+        )
+
+        val plugin = AtmosphericPluginRenderer(sphereMesh) { mesh, px, py, pz, s, r, g, b, alpha ->
+            drawPrimitive(mesh, tx = px, ty = py, tz = pz, sx = s, sy = s, sz = s, r = r, g = g, b = b, alpha = alpha)
+        }
+        atmosphericPlugin = plugin
+        renderManager.registerRenderer("atmospheric_particles", plugin)
 
         renderManager.handleContextCreated()
     }
@@ -177,6 +208,13 @@ class RS3Renderer : GLSurfaceView.Renderer, Renderer {
         val dt = ((now - lastFrameNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
         lastFrameNanos = now
         elapsedTime += dt
+        fpsAccumTime += dt
+        fpsFrameCount++
+        if (fpsAccumTime >= 0.75f) {
+            onFpsSample?.invoke(fpsFrameCount / fpsAccumTime)
+            fpsAccumTime = 0f
+            fpsFrameCount = 0
+        }
 
         val focusX: Float
         val focusZ: Float
@@ -218,6 +256,7 @@ class RS3Renderer : GLSurfaceView.Renderer, Renderer {
 
         GLES20.glUseProgram(program)
         GLES20.glUniform1i(darkModeLoc, if (isDarkMode || inWilderness) 1 else 0)
+        GLES20.glUniform1i(visualStyleLoc, visualStyle.shaderStyleCode)
         GLES20.glUniform1f(timeLoc, elapsedTime)
 
         if (houseState.inHouse) {
@@ -226,6 +265,7 @@ class RS3Renderer : GLSurfaceView.Renderer, Renderer {
             drawMainWorld(dt)
         }
 
+        atmosphericPlugin?.enabled = showAtmosphericParticles && !houseState.inHouse && !isLoginPreview
         val frameContext = RenderFrameContext(
             elapsedTimeSec = elapsedTime,
             deltaTimeSec = dt,
@@ -578,6 +618,9 @@ class RS3Renderer : GLSurfaceView.Renderer, Renderer {
             }
             WorldEntityType.CASTLE_GUARD -> {
                 if (!entity.isDepleted) {
+                    if (showEntityOutlines && selectedTargetId == entity.id) {
+                        drawPrimitive(discMesh, tx = entity.x, ty = 0.03f, tz = entity.z, sx = 1.4f, sy = 1f, sz = 1.4f, r = 1.0f, g = 0.84f, b = 0.18f, alpha = 0.72f)
+                    }
                     drawArticulatedCharacter(
                         x = entity.x, z = entity.z, yaw = 180f,
                         actionState = ActionState.IDLE, animPhase = elapsedTime * 2f,
@@ -591,6 +634,9 @@ class RS3Renderer : GLSurfaceView.Renderer, Renderer {
             WorldEntityType.DARK_KNIGHT_BOSS -> {
                 if (!entity.isDepleted) {
                     val now = System.currentTimeMillis()
+                    if (showEntityOutlines && selectedTargetId == entity.id) {
+                        drawPrimitive(discMesh, tx = entity.x, ty = 0.03f, tz = entity.z, sx = 2.25f, sy = 1f, sz = 2.25f, r = 1.0f, g = 0.84f, b = 0.18f, alpha = 0.72f)
+                    }
                     if (now < entity.cleaveWarningUntil) {
                         val pulse = 1.0f + 0.18f * sin(elapsedTime * 16f)
                         drawPrimitive(discMesh, tx = entity.x, ty = 0.04f, tz = entity.z, sx = 4.6f * pulse, sy = 1f, sz = 4.6f * pulse, r = 0.95f, g = 0.12f, b = 0.12f, alpha = 0.65f)
@@ -603,6 +649,22 @@ class RS3Renderer : GLSurfaceView.Renderer, Renderer {
                         weaponName = "Dragon Scimitar",
                         scale = 1.6f,
                         hasShield = true
+                    )
+                }
+            }
+            WorldEntityType.BRIAR_GOBLIN,
+            WorldEntityType.ASHEN_SKELETON,
+            WorldEntityType.MOSS_GIANT,
+            WorldEntityType.OBSIDIAN_GARGOYLE,
+            WorldEntityType.SHADOW_WYVERN,
+            WorldEntityType.CRIMSON_DRAKE -> {
+                if (!entity.isDepleted) {
+                    creatureModelsRenderer.drawMonster(
+                        type = entity.type,
+                        x = entity.x,
+                        z = entity.z,
+                        elapsedTime = elapsedTime,
+                        isSelectedTarget = showEntityOutlines && selectedTargetId == entity.id
                     )
                 }
             }
@@ -656,7 +718,7 @@ class RS3Renderer : GLSurfaceView.Renderer, Renderer {
                 drawPortalMesh(entity.x, entity.z, 0.58f, 0.22f, 0.92f)
             }
             WorldEntityType.GROUND_LOOT -> {
-                if (entity.isRareBeam) {
+                if (showLootBeams && entity.isRareBeam) {
                     // Glowing rare loot beam
                     val pulse = 0.8f + 0.2f * sin(elapsedTime * 6f)
                     drawPrimitive(cylinderMesh, tx = entity.x, ty = 3.5f, tz = entity.z, sx = 0.38f * pulse, sy = 7.0f, sz = 0.38f * pulse, r = 1.0f, g = 0.78f, b = 0.16f, alpha = 0.48f)
@@ -700,6 +762,7 @@ class RS3Renderer : GLSurfaceView.Renderer, Renderer {
     }
 
     private fun drawRedClickMarker(x: Float, z: Float) {
+        if (!showTileMarkers) return
         val pulse = 0.85f + 0.25f * sin(elapsedTime * 14f)
         drawPrimitive(discMesh, tx = x, ty = 0.03f, tz = z, sx = 0.72f * pulse, sy = 1f, sz = 0.72f * pulse, r = 0.95f, g = 0.16f, b = 0.16f, alpha = 0.85f)
     }
@@ -913,7 +976,9 @@ class RS3Renderer : GLSurfaceView.Renderer, Renderer {
         for (entity in entities) {
             if (entity.type == WorldEntityType.WILDERNESS_DITCH) continue
             val radius = when (entity.type) {
-                WorldEntityType.DARK_KNIGHT_BOSS -> 1.85f
+                WorldEntityType.DARK_KNIGHT_BOSS, WorldEntityType.CRIMSON_DRAKE -> 2.0f
+                WorldEntityType.SHADOW_WYVERN, WorldEntityType.MOSS_GIANT -> 1.65f
+                WorldEntityType.OBSIDIAN_GARGOYLE -> 1.40f
                 WorldEntityType.BANK_BOOTH, WorldEntityType.GE_BOOTH, WorldEntityType.HOUSE_PORTAL -> 1.65f
                 WorldEntityType.OAK_TREE, WorldEntityType.MAGIC_TREE -> 1.45f
                 else -> 1.15f

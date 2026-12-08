@@ -28,6 +28,14 @@ object WorldEntitiesSeed {
         WorldEntity("guard_1", "Castle Guard", WorldEntityType.CASTLE_GUARD, 2.1f, -9.2f, level = 21, hp = 60, maxHp = 60, actionLabel = "Attack Castle Guard (level-21)"),
         WorldEntity("guard_2", "Castle Guard", WorldEntityType.CASTLE_GUARD, -4.2f, -16.5f, level = 21, hp = 60, maxHp = 60, actionLabel = "Attack Castle Guard (level-21)"),
 
+        // Meadow, Woods & Citadel Monsters
+        WorldEntity("goblin_1", "Briar Goblin", WorldEntityType.BRIAR_GOBLIN, 5.8f, 4.2f, level = 7, hp = 28, maxHp = 28, actionLabel = "Attack Briar Goblin (level-7)"),
+        WorldEntity("goblin_2", "Briar Goblin", WorldEntityType.BRIAR_GOBLIN, -7.5f, 6.4f, level = 7, hp = 28, maxHp = 28, actionLabel = "Attack Briar Goblin (level-7)"),
+        WorldEntity("moss_giant_1", "Moss Giant", WorldEntityType.MOSS_GIANT, 2.6f, 2.2f, level = 42, hp = 95, maxHp = 95, actionLabel = "Attack Moss Giant (level-42)"),
+        WorldEntity("skeleton_1", "Ashen Skeleton", WorldEntityType.ASHEN_SKELETON, -6.8f, -19.5f, level = 18, hp = 48, maxHp = 48, actionLabel = "Attack Ashen Skeleton (level-18)"),
+        WorldEntity("skeleton_2", "Ashen Skeleton", WorldEntityType.ASHEN_SKELETON, 6.8f, -18.5f, level = 18, hp = 48, maxHp = 48, actionLabel = "Attack Ashen Skeleton (level-18)"),
+        WorldEntity("gargoyle_1", "Obsidian Gargoyle", WorldEntityType.OBSIDIAN_GARGOYLE, -6.2f, -24.5f, level = 64, hp = 135, maxHp = 135, actionLabel = "Attack Obsidian Gargoyle (level-64)"),
+
         // Castle Courtyard Boss
         WorldEntity(
             id = "boss_dkc",
@@ -41,11 +49,13 @@ object WorldEntitiesSeed {
             actionLabel = "Attack Dark Knight Commander (level-85)"
         ),
 
-        // Northern Wilderness High-Value Resources (z < -28)
+        // Northern Wilderness High-Value Resources & Apex Monsters (z < -28)
         WorldEntity("magic_1", "Magic Tree", WorldEntityType.MAGIC_TREE, -5.8f, -34.0f, actionLabel = "Chop down Magic Tree"),
         WorldEntity("magic_2", "Magic Tree", WorldEntityType.MAGIC_TREE, 6.2f, -38.5f, actionLabel = "Chop down Magic Tree"),
         WorldEntity("runite_1", "Runite Rock", WorldEntityType.RUNITE_ROCK, -3.5f, -40.5f, actionLabel = "Mine Runite Rock"),
-        WorldEntity("runite_2", "Runite Rock", WorldEntityType.RUNITE_ROCK, 4.2f, -33.5f, actionLabel = "Mine Runite Rock")
+        WorldEntity("runite_2", "Runite Rock", WorldEntityType.RUNITE_ROCK, 4.2f, -33.5f, actionLabel = "Mine Runite Rock"),
+        WorldEntity("wyvern_1", "Shadow Wyvern", WorldEntityType.SHADOW_WYVERN, -6.8f, -36.5f, level = 94, hp = 180, maxHp = 180, actionLabel = "Attack Shadow Wyvern (level-94)"),
+        WorldEntity("drake_1", "Crimson Drake", WorldEntityType.CRIMSON_DRAKE, 6.8f, -36.0f, level = 112, hp = 260, maxHp = 260, actionLabel = "Attack Crimson Drake (level-112)")
     )
 
     fun createPohEntities(): List<WorldEntity> = listOf(

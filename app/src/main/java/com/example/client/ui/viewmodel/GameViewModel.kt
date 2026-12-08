@@ -8,7 +8,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.example.client.audio.RetroAudioEngine
+import com.example.client.cache.AssetCacheManager
+import com.example.client.cache.CacheSnapshotSummary
 import com.example.client.engine.gl.RaycastResult
+import com.example.client.plugins.PluginRegistry
 import com.example.server.RspsServerSource
 import com.example.server.characters.CharacterAuthResult
 import com.example.server.characters.CharacterFileManager
@@ -20,6 +23,18 @@ import com.example.server.network.ServerEvent
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+
+enum class ActiveSystemModal {
+    NONE,
+    HERO_PROFILE,
+    BESTIARY,
+    PLUGIN_HUB,
+    WORLD_MAP,
+    CLAN_SOCIAL,
+    SLAYER_ACHIEVEMENTS,
+    LOOT_XP_TRACKER,
+    CACHE_INSPECTOR
+}
 
 /**
  * Thin Android Client Controller bridging Compose UI / OpenGL ES 2.0 Viewport
@@ -112,8 +127,37 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     val showPortalChamberModal: StateFlow<Boolean> = serverSource.showPortalChamberModal
     val activeTrade: StateFlow<TradeSession?> = serverSource.activeTrade
     val remoteActionPrompt: StateFlow<Player?> = serverSource.remoteActionPrompt
+    val selectedTargetId: StateFlow<String?> = serverSource.selectedTargetId
+    val selectedTargetEntity: StateFlow<WorldEntity?> = combine(serverSource.selectedTargetId, activeEntities) { tid, list ->
+        tid?.let { id -> list.find { it.id == id && !it.isDepleted } }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val bestiaryKills: StateFlow<Map<WorldEntityType, Int>> = serverSource.bestiaryKills
+    val slayerTask: StateFlow<SlayerTaskState> = serverSource.slayerTask
+    val lootTracker: StateFlow<List<LootDropEntry>> = serverSource.lootTracker
+    val sessionTotalXp: StateFlow<Long> = serverSource.sessionTotalXp
+    val sessionStartMs: StateFlow<Long> = serverSource.sessionStartMs
+    val currentWorldNumber: StateFlow<Int> = serverSource.currentWorldNumber
+    val clanMembers: StateFlow<List<ClanMemberEntry>> = serverSource.clanMembers
+    val adrenalinePercent: StateFlow<Int> = serverSource.adrenalinePercent
+    val serverTickCount: StateFlow<Long> = serverSource.serverTickCount
+    val packetCount: StateFlow<Long> = serverSource.packetCount
+
+    val cacheSummary: StateFlow<CacheSnapshotSummary> = AssetCacheManager.summary
+    val pluginEnabledMap: StateFlow<Map<String, Boolean>> = PluginRegistry.enabledMap
+    val hudLayoutMode: StateFlow<HudLayoutMode> = PluginRegistry.hudLayoutMode
+    val visualStyle: StateFlow<RenderVisualStyle> = PluginRegistry.visualStyle
+    val hudOpacity: StateFlow<Float> = PluginRegistry.hudOpacity
+    val interfaceLocked: StateFlow<Boolean> = PluginRegistry.interfaceLocked
+
+    private val _activeSystemModal = MutableStateFlow(ActiveSystemModal.NONE)
+    val activeSystemModal: StateFlow<ActiveSystemModal> = _activeSystemModal.asStateFlow()
+
+    private val _fpsEstimate = MutableStateFlow(60f)
+    val fpsEstimate: StateFlow<Float> = _fpsEstimate.asStateFlow()
 
     init {
+        AssetCacheManager.ensureInitialized()
         runCatching { connectivityManager?.registerDefaultNetworkCallback(networkCallback) }
         runCatching { Runtime.getRuntime().addShutdownHook(shutdownHook) }
         val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
@@ -315,6 +359,55 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         serverSource.handlePacket(ClientPacket.SendChatPacket(text, channel))
 
     fun getWildernessLevel(): Int = serverSource.getWildernessLevel()
+
+    fun openSystemModal(modal: ActiveSystemModal) {
+        _activeSystemModal.value = modal
+    }
+
+    fun closeSystemModal() {
+        _activeSystemModal.value = ActiveSystemModal.NONE
+    }
+
+    fun requestNewSlayerTask() =
+        serverSource.handlePacket(ClientPacket.RequestNewSlayerTaskPacket)
+
+    fun switchRealmWorld(worldNumber: Int) =
+        serverSource.handlePacket(ClientPacket.SwitchRealmWorldPacket(worldNumber))
+
+    fun togglePlugin(pluginId: String, enabled: Boolean) {
+        PluginRegistry.togglePlugin(pluginId, enabled)
+        serverSource.handlePacket(ClientPacket.SyncPluginPacket(pluginId, enabled))
+    }
+
+    fun setHudLayoutMode(mode: HudLayoutMode) {
+        PluginRegistry.setHudLayoutMode(mode)
+        serverSource.handlePacket(ClientPacket.SwitchHudLayoutPacket(mode))
+    }
+
+    fun setVisualStyle(style: RenderVisualStyle) {
+        PluginRegistry.setVisualStyle(style)
+    }
+
+    fun setHudOpacity(alpha: Float) = PluginRegistry.setHudOpacity(alpha)
+
+    fun setInterfaceLocked(locked: Boolean) = PluginRegistry.setInterfaceLocked(locked)
+
+    fun updateFpsTelemetry(fps: Float) {
+        _fpsEstimate.value = fps
+    }
+
+    fun walkToWorldCoord(x: Float, z: Float) =
+        serverSource.handlePacket(ClientPacket.WalkPacket(x, z))
+
+    fun toggleRunMode() {
+        val cur = currentPlayer.value
+        val nextEnergy = if (cur.runEnergy > 0) cur.runEnergy else 100
+        serverSource.handlePacket(ClientPacket.SendChatPacket(if (nextEnergy > 0) "Sprint cadence active." else "Low run energy.", ChatChannel.GAME))
+    }
+
+    fun quickToggleProtectMelee() {
+        togglePrayer(PrayerType.PROTECT_FROM_MELEE)
+    }
 
     override fun onCleared() {
         serverSource.saveCurrentCharacter()

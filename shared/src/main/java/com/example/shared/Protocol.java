@@ -19,8 +19,9 @@ public final class Protocol {
     /** Magic header bytes ('E', 'L', 'D', 'R') identifying valid Eldergen frames. */
     public static final int MAGIC_HEADER = 0x454C4452;
 
-    /** Wire protocol revision. */
-    public static final int PROTOCOL_VERSION = 1;
+    /** Wire protocol revision (backwards compatible with v1 readers). */
+    public static final int PROTOCOL_VERSION = 2;
+    public static final int MIN_SUPPORTED_VERSION = 1;
 
     /** Upper bound for serialized UTF-8 string fields and framed payloads. */
     public static final int MAX_STRING_BYTES = 2048;
@@ -31,7 +32,7 @@ public final class Protocol {
     }
 
     /**
-     * Supported client/server packet opcodes.
+     * Supported client/server packet opcodes (modern 2020+ modular protocol).
      */
     public enum PacketType {
         HANDSHAKE(0x01),
@@ -42,7 +43,15 @@ public final class Protocol {
         ACTION_COMMAND(0x06),
         STATE_SNAPSHOT(0x07),
         HEARTBEAT(0x08),
-        DISCONNECT(0x09);
+        DISCONNECT(0x09),
+        EQUIPMENT_UPDATE(0x0A),
+        SKILL_XP_DROP(0x0B),
+        ENTITY_SPAWN(0x0C),
+        BESTIARY_QUERY(0x0D),
+        CLAN_EVENT(0x0E),
+        TELEMETRY_PING(0x0F),
+        PLUGIN_SYNC(0x10),
+        UI_FRAME_COMMAND(0x11);
 
         private final int opcode;
 
@@ -527,8 +536,401 @@ public final class Protocol {
         }
     }
 
+    public static final class EquipmentUpdatePacket implements Packet {
+        public final String playerId;
+        public final int slotIndex;
+        public final String itemId;
+        public final int quantity;
+
+        public EquipmentUpdatePacket(String playerId, int slotIndex, String itemId, int quantity) {
+            this.playerId = safeString(playerId);
+            this.slotIndex = slotIndex;
+            this.itemId = safeString(itemId);
+            this.quantity = quantity;
+        }
+
+        @Override
+        public PacketType getType() {
+            return PacketType.EQUIPMENT_UPDATE;
+        }
+
+        @Override
+        public void writePayload(DataOutputStream out) throws IOException {
+            writeUtf8(out, playerId);
+            out.writeInt(slotIndex);
+            writeUtf8(out, itemId);
+            out.writeInt(quantity);
+        }
+
+        public static EquipmentUpdatePacket readPayload(DataInputStream in) throws IOException {
+            return new EquipmentUpdatePacket(readUtf8(in), in.readInt(), readUtf8(in), in.readInt());
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof EquipmentUpdatePacket)) return false;
+            EquipmentUpdatePacket that = (EquipmentUpdatePacket) o;
+            return slotIndex == that.slotIndex
+                && quantity == that.quantity
+                && Objects.equals(playerId, that.playerId)
+                && Objects.equals(itemId, that.itemId);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(playerId, slotIndex, itemId, quantity);
+        }
+    }
+
+    public static final class SkillXpDropPacket implements Packet {
+        public final int skillId;
+        public final int xpGained;
+        public final long totalXp;
+        public final int newLevel;
+
+        public SkillXpDropPacket(int skillId, int xpGained, long totalXp, int newLevel) {
+            this.skillId = skillId;
+            this.xpGained = xpGained;
+            this.totalXp = totalXp;
+            this.newLevel = newLevel;
+        }
+
+        @Override
+        public PacketType getType() {
+            return PacketType.SKILL_XP_DROP;
+        }
+
+        @Override
+        public void writePayload(DataOutputStream out) throws IOException {
+            out.writeInt(skillId);
+            out.writeInt(xpGained);
+            out.writeLong(totalXp);
+            out.writeInt(newLevel);
+        }
+
+        public static SkillXpDropPacket readPayload(DataInputStream in) throws IOException {
+            return new SkillXpDropPacket(in.readInt(), in.readInt(), in.readLong(), in.readInt());
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof SkillXpDropPacket)) return false;
+            SkillXpDropPacket that = (SkillXpDropPacket) o;
+            return skillId == that.skillId
+                && xpGained == that.xpGained
+                && totalXp == that.totalXp
+                && newLevel == that.newLevel;
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(skillId, xpGained, totalXp, newLevel);
+        }
+    }
+
+    public static final class EntitySpawnPacket implements Packet {
+        public final String entityId;
+        public final int entityTypeCode;
+        public final String name;
+        public final float x;
+        public final float z;
+        public final int combatLevel;
+        public final int hp;
+        public final int maxHp;
+
+        public EntitySpawnPacket(
+            String entityId,
+            int entityTypeCode,
+            String name,
+            float x,
+            float z,
+            int combatLevel,
+            int hp,
+            int maxHp
+        ) {
+            this.entityId = safeString(entityId);
+            this.entityTypeCode = entityTypeCode;
+            this.name = safeString(name);
+            this.x = x;
+            this.z = z;
+            this.combatLevel = combatLevel;
+            this.hp = hp;
+            this.maxHp = maxHp;
+        }
+
+        @Override
+        public PacketType getType() {
+            return PacketType.ENTITY_SPAWN;
+        }
+
+        @Override
+        public void writePayload(DataOutputStream out) throws IOException {
+            writeUtf8(out, entityId);
+            out.writeInt(entityTypeCode);
+            writeUtf8(out, name);
+            out.writeFloat(x);
+            out.writeFloat(z);
+            out.writeInt(combatLevel);
+            out.writeInt(hp);
+            out.writeInt(maxHp);
+        }
+
+        public static EntitySpawnPacket readPayload(DataInputStream in) throws IOException {
+            return new EntitySpawnPacket(
+                readUtf8(in),
+                in.readInt(),
+                readUtf8(in),
+                in.readFloat(),
+                in.readFloat(),
+                in.readInt(),
+                in.readInt(),
+                in.readInt()
+            );
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof EntitySpawnPacket)) return false;
+            EntitySpawnPacket that = (EntitySpawnPacket) o;
+            return entityTypeCode == that.entityTypeCode
+                && Float.compare(that.x, x) == 0
+                && Float.compare(that.z, z) == 0
+                && combatLevel == that.combatLevel
+                && hp == that.hp
+                && maxHp == that.maxHp
+                && Objects.equals(entityId, that.entityId)
+                && Objects.equals(name, that.name);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(entityId, entityTypeCode, name, x, z, combatLevel, hp, maxHp);
+        }
+    }
+
+    public static final class BestiaryQueryPacket implements Packet {
+        public final String creatureId;
+        public final boolean includeDropTable;
+
+        public BestiaryQueryPacket(String creatureId, boolean includeDropTable) {
+            this.creatureId = safeString(creatureId);
+            this.includeDropTable = includeDropTable;
+        }
+
+        @Override
+        public PacketType getType() {
+            return PacketType.BESTIARY_QUERY;
+        }
+
+        @Override
+        public void writePayload(DataOutputStream out) throws IOException {
+            writeUtf8(out, creatureId);
+            out.writeBoolean(includeDropTable);
+        }
+
+        public static BestiaryQueryPacket readPayload(DataInputStream in) throws IOException {
+            return new BestiaryQueryPacket(readUtf8(in), in.readBoolean());
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof BestiaryQueryPacket)) return false;
+            BestiaryQueryPacket that = (BestiaryQueryPacket) o;
+            return includeDropTable == that.includeDropTable && Objects.equals(creatureId, that.creatureId);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(creatureId, includeDropTable);
+        }
+    }
+
+    public static final class ClanEventPacket implements Packet {
+        public final String clanName;
+        public final String memberName;
+        public final int eventCode;
+        public final String message;
+
+        public ClanEventPacket(String clanName, String memberName, int eventCode, String message) {
+            this.clanName = safeString(clanName);
+            this.memberName = safeString(memberName);
+            this.eventCode = eventCode;
+            this.message = safeString(message);
+        }
+
+        @Override
+        public PacketType getType() {
+            return PacketType.CLAN_EVENT;
+        }
+
+        @Override
+        public void writePayload(DataOutputStream out) throws IOException {
+            writeUtf8(out, clanName);
+            writeUtf8(out, memberName);
+            out.writeInt(eventCode);
+            writeUtf8(out, message);
+        }
+
+        public static ClanEventPacket readPayload(DataInputStream in) throws IOException {
+            return new ClanEventPacket(readUtf8(in), readUtf8(in), in.readInt(), readUtf8(in));
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof ClanEventPacket)) return false;
+            ClanEventPacket that = (ClanEventPacket) o;
+            return eventCode == that.eventCode
+                && Objects.equals(clanName, that.clanName)
+                && Objects.equals(memberName, that.memberName)
+                && Objects.equals(message, that.message);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(clanName, memberName, eventCode, message);
+        }
+    }
+
+    public static final class TelemetryPingPacket implements Packet {
+        public final int clientSeq;
+        public final float fps;
+        public final int drawCalls;
+        public final long serverTickMs;
+
+        public TelemetryPingPacket(int clientSeq, float fps, int drawCalls, long serverTickMs) {
+            this.clientSeq = clientSeq;
+            this.fps = fps;
+            this.drawCalls = drawCalls;
+            this.serverTickMs = serverTickMs;
+        }
+
+        @Override
+        public PacketType getType() {
+            return PacketType.TELEMETRY_PING;
+        }
+
+        @Override
+        public void writePayload(DataOutputStream out) throws IOException {
+            out.writeInt(clientSeq);
+            out.writeFloat(fps);
+            out.writeInt(drawCalls);
+            out.writeLong(serverTickMs);
+        }
+
+        public static TelemetryPingPacket readPayload(DataInputStream in) throws IOException {
+            return new TelemetryPingPacket(in.readInt(), in.readFloat(), in.readInt(), in.readLong());
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof TelemetryPingPacket)) return false;
+            TelemetryPingPacket that = (TelemetryPingPacket) o;
+            return clientSeq == that.clientSeq
+                && Float.compare(that.fps, fps) == 0
+                && drawCalls == that.drawCalls
+                && serverTickMs == that.serverTickMs;
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(clientSeq, fps, drawCalls, serverTickMs);
+        }
+    }
+
+    public static final class PluginSyncPacket implements Packet {
+        public final String pluginId;
+        public final boolean enabled;
+        public final String configJson;
+
+        public PluginSyncPacket(String pluginId, boolean enabled, String configJson) {
+            this.pluginId = safeString(pluginId);
+            this.enabled = enabled;
+            this.configJson = safeString(configJson);
+        }
+
+        @Override
+        public PacketType getType() {
+            return PacketType.PLUGIN_SYNC;
+        }
+
+        @Override
+        public void writePayload(DataOutputStream out) throws IOException {
+            writeUtf8(out, pluginId);
+            out.writeBoolean(enabled);
+            writeUtf8(out, configJson);
+        }
+
+        public static PluginSyncPacket readPayload(DataInputStream in) throws IOException {
+            return new PluginSyncPacket(readUtf8(in), in.readBoolean(), readUtf8(in));
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof PluginSyncPacket)) return false;
+            PluginSyncPacket that = (PluginSyncPacket) o;
+            return enabled == that.enabled
+                && Objects.equals(pluginId, that.pluginId)
+                && Objects.equals(configJson, that.configJson);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(pluginId, enabled, configJson);
+        }
+    }
+
+    public static final class UiFrameCommandPacket implements Packet {
+        public final String frameId;
+        public final int actionCode;
+        public final String layoutMode;
+
+        public UiFrameCommandPacket(String frameId, int actionCode, String layoutMode) {
+            this.frameId = safeString(frameId);
+            this.actionCode = actionCode;
+            this.layoutMode = safeString(layoutMode);
+        }
+
+        @Override
+        public PacketType getType() {
+            return PacketType.UI_FRAME_COMMAND;
+        }
+
+        @Override
+        public void writePayload(DataOutputStream out) throws IOException {
+            writeUtf8(out, frameId);
+            out.writeInt(actionCode);
+            writeUtf8(out, layoutMode);
+        }
+
+        public static UiFrameCommandPacket readPayload(DataInputStream in) throws IOException {
+            return new UiFrameCommandPacket(readUtf8(in), in.readInt(), readUtf8(in));
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof UiFrameCommandPacket)) return false;
+            UiFrameCommandPacket that = (UiFrameCommandPacket) o;
+            return actionCode == that.actionCode
+                && Objects.equals(frameId, that.frameId)
+                && Objects.equals(layoutMode, that.layoutMode);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(frameId, actionCode, layoutMode);
+        }
+    }
+
     /**
-     * Serializes a [Packet] into a self-contained binary byte array prefixed with
+     * Serializes a {@link Packet} into a self-contained binary byte array prefixed with
      * magic header, protocol version, and packet opcode.
      */
     public static byte[] serialize(Packet packet) throws IOException {
@@ -558,7 +960,7 @@ public final class Protocol {
                 throw new IOException("Invalid protocol magic header: 0x" + Integer.toHexString(magic));
             }
             int version = in.readUnsignedShort();
-            if (version != PROTOCOL_VERSION) {
+            if (version < MIN_SUPPORTED_VERSION || version > PROTOCOL_VERSION) {
                 throw new IOException("Unsupported protocol version: " + version);
             }
             int opcode = in.readUnsignedShort();
@@ -582,6 +984,22 @@ public final class Protocol {
                     return HeartbeatPacket.readPayload(in);
                 case DISCONNECT:
                     return DisconnectPacket.readPayload(in);
+                case EQUIPMENT_UPDATE:
+                    return EquipmentUpdatePacket.readPayload(in);
+                case SKILL_XP_DROP:
+                    return SkillXpDropPacket.readPayload(in);
+                case ENTITY_SPAWN:
+                    return EntitySpawnPacket.readPayload(in);
+                case BESTIARY_QUERY:
+                    return BestiaryQueryPacket.readPayload(in);
+                case CLAN_EVENT:
+                    return ClanEventPacket.readPayload(in);
+                case TELEMETRY_PING:
+                    return TelemetryPingPacket.readPayload(in);
+                case PLUGIN_SYNC:
+                    return PluginSyncPacket.readPayload(in);
+                case UI_FRAME_COMMAND:
+                    return UiFrameCommandPacket.readPayload(in);
                 default:
                     throw new IOException("Unhandled packet type: " + type);
             }

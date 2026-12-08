@@ -13,6 +13,7 @@ import com.example.server.network.ClientPacket
 import com.example.server.network.FirestoreManager
 import com.example.server.network.PvpEvent
 import com.example.server.network.ServerEvent
+import com.example.server.world.BestiaryCatalog
 import com.example.server.world.CollisionWorldMap
 import com.example.server.world.WorldEntitiesSeed
 import kotlinx.coroutines.CoroutineScope
@@ -194,6 +195,47 @@ class RspsServerSource(
 
     private val _remoteActionPrompt = MutableStateFlow<Player?>(null)
     val remoteActionPrompt: StateFlow<Player?> = _remoteActionPrompt.asStateFlow()
+
+    private val _selectedTargetId = MutableStateFlow<String?>(null)
+    val selectedTargetId: StateFlow<String?> = _selectedTargetId.asStateFlow()
+
+    private val _bestiaryKills = MutableStateFlow<Map<WorldEntityType, Int>>(emptyMap())
+    val bestiaryKills: StateFlow<Map<WorldEntityType, Int>> = _bestiaryKills.asStateFlow()
+
+    private val _slayerTask = MutableStateFlow(SlayerTaskState())
+    val slayerTask: StateFlow<SlayerTaskState> = _slayerTask.asStateFlow()
+
+    private val _lootTracker = MutableStateFlow<List<LootDropEntry>>(emptyList())
+    val lootTracker: StateFlow<List<LootDropEntry>> = _lootTracker.asStateFlow()
+
+    private val _sessionTotalXp = MutableStateFlow(0L)
+    val sessionTotalXp: StateFlow<Long> = _sessionTotalXp.asStateFlow()
+
+    private val _sessionStartMs = MutableStateFlow(System.currentTimeMillis())
+    val sessionStartMs: StateFlow<Long> = _sessionStartMs.asStateFlow()
+
+    private val _currentWorldNumber = MutableStateFlow(1)
+    val currentWorldNumber: StateFlow<Int> = _currentWorldNumber.asStateFlow()
+
+    private val _clanMembers = MutableStateFlow(
+        listOf(
+            ClanMemberEntry("Captain Rowan", "Leader", "W1 • Gatehouse", 58, true),
+            ClanMemberEntry("Archmage Lyra", "Captain", "W1 • Village Plaza", 82, true),
+            ClanMemberEntry("Smithy Thorne", "Lieutenant", "W2 • Bazaar", 47, true),
+            ClanMemberEntry("Warden Kael", "Sergeant", "W3 • Dark Citadel", 96, true),
+            ClanMemberEntry("Scribe Aldrin", "Recruit", "Offline", 29, false)
+        )
+    )
+    val clanMembers: StateFlow<List<ClanMemberEntry>> = _clanMembers.asStateFlow()
+
+    private val _adrenalinePercent = MutableStateFlow(50)
+    val adrenalinePercent: StateFlow<Int> = _adrenalinePercent.asStateFlow()
+
+    private val _packetCount = MutableStateFlow(0L)
+    val packetCount: StateFlow<Long> = _packetCount.asStateFlow()
+
+    private val _serverTickCount = MutableStateFlow(0L)
+    val serverTickCount: StateFlow<Long> = _serverTickCount.asStateFlow()
 
     // Server Simulation Internals
     @Volatile
@@ -418,9 +460,48 @@ class RspsServerSource(
                 _houseState.value = _houseState.value.copy(buildingMode = packet.enabled)
                 emitGameMessage(if (packet.enabled) "POH Building Mode enabled." else "POH Building Mode disabled.")
             }
+            is ClientPacket.RequestNewSlayerTaskPacket -> assignNextSlayerTask()
+            is ClientPacket.SwitchRealmWorldPacket -> hopToRealmWorld(packet.worldNumber)
+            is ClientPacket.SyncPluginPacket -> {
+                _packetCount.value += 1L
+                emitGameMessage("Plugin '${packet.pluginId}' ${if (packet.enabled) "enabled" else "disabled"}.")
+            }
+            is ClientPacket.SwitchHudLayoutPacket -> {
+                _packetCount.value += 1L
+                emitGameMessage("HUD switched to ${packet.layoutMode.label} mode.")
+            }
             is ClientPacket.DismissModalsPacket -> closeModals()
             is ClientPacket.DismissQuestBannerPacket -> _showQuestCompleteBanner.value = false
         }
+        _packetCount.value += 1L
+    }
+
+    private fun assignNextSlayerTask() {
+        val candidates = listOf(
+            WorldEntityType.BRIAR_GOBLIN to 6,
+            WorldEntityType.ASHEN_SKELETON to 5,
+            WorldEntityType.CASTLE_GUARD to 4,
+            WorldEntityType.MOSS_GIANT to 4,
+            WorldEntityType.OBSIDIAN_GARGOYLE to 3,
+            WorldEntityType.SHADOW_WYVERN to 3
+        )
+        val picked = candidates.filter { it.first != _slayerTask.value.monsterType }.randomOrNull() ?: candidates.first()
+        val entry = BestiaryCatalog.findByType(picked.first)
+        val name = entry?.name ?: "Castle Guard"
+        _slayerTask.value = _slayerTask.value.copy(
+            monsterType = picked.first,
+            monsterName = name,
+            remaining = picked.second,
+            total = picked.second
+        )
+        emitGameMessage("New Slayer Contract assigned: Defeat ${picked.second}x $name.")
+    }
+
+    private fun hopToRealmWorld(worldNumber: Int) {
+        val realm = BestiaryCatalog.REALM_WORLDS.find { it.worldNumber == worldNumber } ?: return
+        _currentWorldNumber.value = realm.worldNumber
+        emitAudioCue(AudioCueType.PRAYER_CHIME)
+        emitGameMessage("Hopped cleanly to World ${realm.worldNumber} (${realm.name} • ${realm.region}).")
     }
 
     private fun startFirestoreSync() {
@@ -464,6 +545,7 @@ class RspsServerSource(
         tickJob = scope.launch {
             while (serverRunning) {
                 delay(100L)
+                _serverTickCount.value += 1L
                 val now = System.currentTimeMillis()
                 respawnEntitiesIfReady(now)
                 _hitSplats.value = _hitSplats.value.filter { now - it.createdAt < 1100L }
@@ -634,8 +716,16 @@ class RspsServerSource(
         when (entity.type) {
             WorldEntityType.OAK_TREE, WorldEntityType.MAGIC_TREE -> startSkilling(entity, isWoodcutting = true)
             WorldEntityType.IRON_ROCK, WorldEntityType.RUNITE_ROCK -> startSkilling(entity, isWoodcutting = false)
-            WorldEntityType.CASTLE_GUARD, WorldEntityType.DARK_KNIGHT_BOSS -> {
+            WorldEntityType.CASTLE_GUARD,
+            WorldEntityType.DARK_KNIGHT_BOSS,
+            WorldEntityType.BRIAR_GOBLIN,
+            WorldEntityType.ASHEN_SKELETON,
+            WorldEntityType.MOSS_GIANT,
+            WorldEntityType.SHADOW_WYVERN,
+            WorldEntityType.OBSIDIAN_GARGOYLE,
+            WorldEntityType.CRIMSON_DRAKE -> {
                 activeCombatEntityId = entity.id
+                _selectedTargetId.value = entity.id
                 lastMeleeTickAt = 0L
                 updatePlayer { it.copy(actionState = ActionState.FIGHTING.name) }
             }
@@ -699,6 +789,7 @@ class RspsServerSource(
         emitAudioCue(AudioCueType.SWORD_SLASH)
         emitAudioCue(if (dmg == 0) AudioCueType.HIT_BLOCK else AudioCueType.HIT_IMPACT)
         spawnHitSplat(target.x, 2.2f, target.z, dmg, isBlock = dmg == 0)
+        _adrenalinePercent.value = (_adrenalinePercent.value + 8).coerceAtMost(100)
 
         if (dmg > 0) {
             val xpSkill = when (_combatStyle.value) {
@@ -716,20 +807,28 @@ class RspsServerSource(
             return
         }
 
-        val isBoss = target.type == WorldEntityType.DARK_KNIGHT_BOSS
+        val isApex = target.type == WorldEntityType.DARK_KNIGHT_BOSS || target.type == WorldEntityType.CRIMSON_DRAKE
         val nextCount = target.bossAttackCount + 1
-        val isCleave = isBoss && nextCount % 4 == 0
+        val isCleave = isApex && nextCount % 4 == 0
         var cleaveUntil = target.cleaveWarningUntil
         var shout = target.shoutText
         var shoutUntil = target.shoutUntil
         if (isCleave) {
             cleaveUntil = now + 2200L
-            shout = "Feel the wrath of the Dark Realm!"
+            shout = if (target.type == WorldEntityType.CRIMSON_DRAKE) "Ash and flame consume you!" else "Feel the wrath of the Dark Realm!"
             shoutUntil = now + 2800L
-            emitGameMessage("Dark Knight Commander: Feel the wrath of the Dark Realm!")
+            emitGameMessage("${target.name}: $shout")
         }
 
-        val enemyDmg = ServerCombatCalculator.rollEnemyCounterHit(isBoss, isCleave, _activePrayers.value)
+        val tierRaw = ServerCombatCalculator.rollEnemyCounterHit(isApex, isCleave, _activePrayers.value)
+        val tierScale = when (target.type) {
+            WorldEntityType.BRIAR_GOBLIN -> 0.45f
+            WorldEntityType.ASHEN_SKELETON -> 0.7f
+            WorldEntityType.MOSS_GIANT -> 1.15f
+            WorldEntityType.OBSIDIAN_GARGOYLE, WorldEntityType.SHADOW_WYVERN -> 1.35f
+            else -> 1.0f
+        }
+        val enemyDmg = (tierRaw * tierScale).toInt()
         _mainEntities.value = _mainEntities.value.map {
             if (it.id == target.id) it.copy(hp = newHp, bossAttackCount = nextCount, cleaveWarningUntil = cleaveUntil, shoutText = shout, shoutUntil = shoutUntil)
             else it
@@ -766,6 +865,7 @@ class RspsServerSource(
         if (newHp <= 0) {
             activeCombatEntityId = null
             activeCombatRemoteId = null
+            _selectedTargetId.value = null
             walkQueue.clear()
             _currentPlayer.value = plr.copy(x = 0f, y = 0f, hp = plr.maxHp, actionState = ActionState.IDLE.name, isSkulled = false)
             _events.tryEmit(ServerEvent.WildernessThemeChanged(false))
@@ -779,40 +879,93 @@ class RspsServerSource(
     private fun handleNpcDefeated(target: WorldEntity, now: Long) {
         activeCombatEntityId = null
         updatePlayer { it.copy(actionState = ActionState.IDLE.name) }
-        val isBoss = target.type == WorldEntityType.DARK_KNIGHT_BOSS
+
+        // Increment Bestiary kill count & update Slayer Task progress
+        val kills = _bestiaryKills.value.toMutableMap()
+        kills[target.type] = (kills[target.type] ?: 0) + 1
+        _bestiaryKills.value = kills
+
+        val task = _slayerTask.value
+        if (task.monsterType == target.type && task.remaining > 0) {
+            val left = task.remaining - 1
+            if (left == 0) {
+                val nextStreak = task.streak + 1
+                val ptsEarned = 15 + (nextStreak % 5) * 5
+                _slayerTask.value = task.copy(remaining = 0, streak = nextStreak, slayerPoints = task.slayerPoints + ptsEarned)
+                awardXp(SkillType.DEFENCE, 220)
+                emitGameMessage("Slayer Contract Complete! (+$ptsEarned Slayer Points, Streak $nextStreak). Open Slayer Hub to claim next contract.")
+            } else {
+                _slayerTask.value = task.copy(remaining = left)
+            }
+        }
+
+        val isBoss = target.type == WorldEntityType.DARK_KNIGHT_BOSS || target.type == WorldEntityType.CRIMSON_DRAKE
         val respawnTime = if (isBoss) 30_000L else 10_000L
 
+        val drops: List<Pair<Item, Int>> = when (target.type) {
+            WorldEntityType.DARK_KNIGHT_BOSS -> listOf(ItemCatalog.DRAGON_SCIMITAR to 1, ItemCatalog.COINS to 2500)
+            WorldEntityType.CRIMSON_DRAKE -> listOf(ItemCatalog.DRAKE_FANG to 1, ItemCatalog.SHARK to 2, ItemCatalog.COINS to 1800)
+            WorldEntityType.SHADOW_WYVERN -> listOf(ItemCatalog.WYVERN_SCALE to 1, ItemCatalog.LAW_RUNE to 6, ItemCatalog.COINS to 850)
+            WorldEntityType.OBSIDIAN_GARGOYLE -> listOf(ItemCatalog.OBSIDIAN_EDGE to 1, ItemCatalog.FIRE_RUNE to 15, ItemCatalog.COINS to 620)
+            WorldEntityType.MOSS_GIANT -> listOf(ItemCatalog.RUNE_SCIMITAR to 1, ItemCatalog.SHARK to 1, ItemCatalog.COINS to 240)
+            WorldEntityType.ASHEN_SKELETON -> listOf(ItemCatalog.BONES to 1, ItemCatalog.VANGUARD_HELM to 1, ItemCatalog.COINS to 140)
+            WorldEntityType.BRIAR_GOBLIN -> listOf(ItemCatalog.BONES to 1, ItemCatalog.AIR_RUNE to 8, ItemCatalog.COINS to 45)
+            else -> listOf(ItemCatalog.BONES to 1, ItemCatalog.COINS to Random.nextInt(35, 95))
+        }
+
+        val xpGain = when (target.type) {
+            WorldEntityType.CRIMSON_DRAKE -> 620
+            WorldEntityType.DARK_KNIGHT_BOSS -> 500
+            WorldEntityType.SHADOW_WYVERN -> 340
+            WorldEntityType.OBSIDIAN_GARGOYLE -> 260
+            WorldEntityType.MOSS_GIANT -> 140
+            WorldEntityType.ASHEN_SKELETON -> 80
+            WorldEntityType.BRIAR_GOBLIN -> 35
+            else -> 60
+        }
+        awardXp(SkillType.ATTACK, xpGain)
         if (isBoss) {
-            awardXp(SkillType.ATTACK, 500)
-            awardXp(SkillType.STRENGTH, 500)
-            val msg = "GLOBAL DROP: ${_currentPlayer.value.name} defeated the Dark Knight Commander and received a Dragon Scimitar!"
+            awardXp(SkillType.STRENGTH, xpGain)
+            val rareName = drops.first().first.name
+            val msg = "GLOBAL DROP: ${_currentPlayer.value.name} defeated ${target.name} and received $rareName!"
             emitGameMessage(msg)
             scope.launch {
                 firestoreManager.sendChatMessage(ChatMessage(senderId = "system", senderName = "World Broadcast", message = msg, channel = ChatChannel.PUBLIC))
             }
-            val loot = WorldEntity(
-                id = "loot_boss_$now", name = "Boss Rare Drop", type = WorldEntityType.GROUND_LOOT,
-                x = target.x, z = target.z, actionLabel = "Take Dragon Scimitar & Coins",
-                lootItems = listOf(ItemCatalog.DRAGON_SCIMITAR to 1, ItemCatalog.COINS to 2500), isRareBeam = true
-            )
-            _mainEntities.value = _mainEntities.value.map {
-                if (it.id == target.id) it.copy(hp = 0, isDepleted = true, respawnAt = now + respawnTime, shoutText = "") else it
-            } + loot
-        } else {
-            awardXp(SkillType.ATTACK, 60)
+        } else if (target.type == WorldEntityType.CASTLE_GUARD) {
             val q = _quest.value
             if (q.state == QuestState.IN_PROGRESS && q.guardsDefeated < q.guardsRequired) {
                 _quest.value = q.copy(guardsDefeated = q.guardsDefeated + 1)
             }
-            val loot = WorldEntity(
-                id = "loot_guard_$now", name = "Guard Drop", type = WorldEntityType.GROUND_LOOT,
-                x = target.x, z = target.z, actionLabel = "Take Bones & Coins",
-                lootItems = listOf(ItemCatalog.BONES to 1, ItemCatalog.COINS to Random.nextInt(35, 95)), isRareBeam = false
-            )
-            _mainEntities.value = _mainEntities.value.map {
-                if (it.id == target.id) it.copy(hp = 0, isDepleted = true, respawnAt = now + respawnTime) else it
-            } + loot
         }
+
+        // Append into Session Loot Tracker
+        val newRecords = drops.mapIndexed { idx, (item, qty) ->
+            LootDropEntry(
+                id = "loot_${now}_${idx}_${target.id}",
+                sourceName = target.name,
+                itemName = item.name,
+                quantity = qty,
+                estimatedGp = item.value * qty,
+                isRare = isBoss || item.value >= 500L
+            )
+        }
+        _lootTracker.value = (newRecords + _lootTracker.value).take(60)
+
+        val rareBeam = isBoss || target.type == WorldEntityType.SHADOW_WYVERN || target.type == WorldEntityType.OBSIDIAN_GARGOYLE
+        val loot = WorldEntity(
+            id = "loot_${target.id}_$now",
+            name = "${target.name} Drop",
+            type = WorldEntityType.GROUND_LOOT,
+            x = target.x,
+            z = target.z,
+            actionLabel = "Take ${drops.first().first.name}",
+            lootItems = drops,
+            isRareBeam = rareBeam
+        )
+        _mainEntities.value = _mainEntities.value.map {
+            if (it.id == target.id) it.copy(hp = 0, isDepleted = true, respawnAt = now + respawnTime, shoutText = "") else it
+        } + loot
     }
 
     private fun pickUpGroundLoot(entity: WorldEntity) {
@@ -997,12 +1150,13 @@ class RspsServerSource(
 
     internal fun resolveNearestCombatTarget(): WorldEntity? {
         return activeCombatEntityId?.let { cid -> _mainEntities.value.find { it.id == cid && !it.isDepleted } }
-            ?: _mainEntities.value.filter { (it.type == WorldEntityType.CASTLE_GUARD || it.type == WorldEntityType.DARK_KNIGHT_BOSS) && !it.isDepleted }
+            ?: _mainEntities.value.filter { BestiaryCatalog.isCombatCreature(it.type) && !it.isDepleted }
                 .minByOrNull { dist(_currentPlayer.value.x, _currentPlayer.value.y, it.x, it.z) }
     }
 
     internal fun applyMagicDamageToNpc(targetId: String, dmg: Int, xp: Int) {
         val target = _mainEntities.value.find { it.id == targetId && !it.isDepleted } ?: return
+        _selectedTargetId.value = target.id
         spawnHitSplat(target.x, 2.3f, target.z, dmg, isBlock = false)
         awardXp(SkillType.MAGIC, xp)
         emitAudioCue(AudioCueType.HIT_IMPACT)
@@ -1031,6 +1185,7 @@ class RspsServerSource(
         val leveledUp = newLevel > prev.baseLevel
         map[skill] = prev.copy(currentLevel = newLevel, baseLevel = newLevel, xp = newXp, lastLevelUpAt = if (leveledUp) System.currentTimeMillis() else prev.lastLevelUpAt)
         _skills.value = map
+        _sessionTotalXp.value += amount.toLong()
         _xpDrops.value = _xpDrops.value + XpDrop("xp_${System.nanoTime()}", skill, amount)
 
         if (leveledUp) {

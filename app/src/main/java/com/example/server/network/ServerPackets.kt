@@ -39,6 +39,10 @@ sealed class ClientPacket {
     data class SendChatPacket(val text: String, val channel: ChatChannel) : ClientPacket()
     data class SwitchGameModePacket(val mode: GameMode) : ClientPacket()
     data class ToggleBuildingModePacket(val enabled: Boolean) : ClientPacket()
+    data object RequestNewSlayerTaskPacket : ClientPacket()
+    data class SwitchRealmWorldPacket(val worldNumber: Int) : ClientPacket()
+    data class SyncPluginPacket(val pluginId: String, val enabled: Boolean) : ClientPacket()
+    data class SwitchHudLayoutPacket(val layoutMode: HudLayoutMode) : ClientPacket()
     data object DismissModalsPacket : ClientPacket()
     data object DismissQuestBannerPacket : ClientPacket()
 }
@@ -82,6 +86,12 @@ object PacketProtocolBridge {
             )
         is ClientPacket.InteractEntityPacket ->
             com.example.shared.Protocol.ActionCommandPacket(1, packet.entityId, 0f, 0f, 0)
+        is ClientPacket.SyncPluginPacket ->
+            com.example.shared.Protocol.PluginSyncPacket(packet.pluginId, packet.enabled, "{}")
+        is ClientPacket.SwitchHudLayoutPacket ->
+            com.example.shared.Protocol.UiFrameCommandPacket("hud_root", 1, packet.layoutMode.name)
+        is ClientPacket.SwitchRealmWorldPacket ->
+            com.example.shared.Protocol.ClanEventPacket("Eldergen", "local", packet.worldNumber, "World Hop")
         else -> null
     }
 }

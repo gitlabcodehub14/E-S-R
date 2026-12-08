@@ -19,6 +19,10 @@ android {
     versionCode = 1
     versionName = "1.0"
 
+    buildConfigField("int", "ELDERGEN_PROTOCOL_VERSION", "2")
+    buildConfigField("int", "ELDERGEN_CACHE_REVISION", "2026")
+    buildConfigField("String", "ELDERGEN_ENGINE_PROFILE", "\"ELDERGEN_GLES2_HD_2020\"")
+
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 

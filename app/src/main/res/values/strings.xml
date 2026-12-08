@@ -1,3 +1,39 @@
 <resources>
     <string name="app_name">Eldergen-Shattered-Realms</string>
+
+    <!-- Realm & Edition Labels -->
+    <string name="realm_title_pg13">PG-13 Adventure Realm</string>
+    <string name="realm_title_dark">18+ Dark Realm</string>
+    <string name="realm_server_motd">Welcome to Eldergen: Shattered Realms.</string>
+
+    <!-- 2020+ Modular HUD Ribbon & System Modals -->
+    <string name="hud_ribbon_hero">Hero</string>
+    <string name="hud_ribbon_bestiary">Bestiary</string>
+    <string name="hud_ribbon_slayer">Slayer</string>
+    <string name="hud_ribbon_tracker">XP/Loot</string>
+    <string name="hud_ribbon_world_map">Map</string>
+    <string name="hud_ribbon_clan">Clan</string>
+    <string name="hud_ribbon_plugins">Plugins</string>
+    <string name="hud_ribbon_engine">Engine</string>
+
+    <!-- HUD Layout & Graphics Engine Presets -->
+    <string name="hud_layout_modern">2020+ Ribbon</string>
+    <string name="hud_layout_classic">Classic Stone</string>
+    <string name="hud_layout_minimal">Minimal Arena</string>
+    <string name="shader_style_vibrant_hd">2020+ Enhanced HD</string>
+    <string name="shader_style_classic">Classic Meadow</string>
+    <string name="shader_style_dusk">Citadel Dusk</string>
+    <string name="shader_style_twilight">Arcane Twilight</string>
+
+    <!-- Combat, Slayer & Telemetry -->
+    <string name="combat_adrenaline_label">ADR</string>
+    <string name="slayer_ready_status">Slayer Ready</string>
+    <string name="low_hp_alert">LOW HP!</string>
+    <string name="quick_pray_label">Quick-Pray</string>
+    <string name="engine_cache_protocol_title">Engine, Cache Archive &amp; Protocol</string>
+    <string name="bestiary_title">Eldergen Bestiary</string>
+    <string name="plugin_hub_title">Plugin Hub &amp; Visual Engine</string>
+    <string name="world_map_title">Eldergen World Map (Tap to Walk)</string>
+    <string name="clan_realms_title">Clan Citadel &amp; World Select</string>
+    <string name="xp_loot_title">XP Analyzer &amp; Loot Log</string>
 </resources>

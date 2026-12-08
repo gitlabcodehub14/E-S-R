@@ -314,17 +314,23 @@ fun DrawScope.drawMinimapEntityIcon(entity: WorldEntity, center: Offset) {
             drawCircle(Color(0xFFFFD54F), 1.8f, center)
         }
 
-        WorldEntityType.CASTLE_GUARD -> {
+        WorldEntityType.CASTLE_GUARD,
+        WorldEntityType.BRIAR_GOBLIN,
+        WorldEntityType.ASHEN_SKELETON,
+        WorldEntityType.MOSS_GIANT,
+        WorldEntityType.OBSIDIAN_GARGOYLE -> {
             if (!entity.isDepleted) {
-                // Standard Eldergen NPC Yellow Dot with black outline
+                // Standard Eldergen NPC/Creature dot with black outline
                 drawCircle(Color.Black, 4.6f, center)
                 drawCircle(Color(0xFFFFEB3B), 3.4f, center)
             }
         }
 
-        WorldEntityType.DARK_KNIGHT_BOSS -> {
+        WorldEntityType.DARK_KNIGHT_BOSS,
+        WorldEntityType.SHADOW_WYVERN,
+        WorldEntityType.CRIMSON_DRAKE -> {
             if (!entity.isDepleted) {
-                // Boss Red Skull & Cross-horns icon
+                // Apex Boss / Draconic Red Skull Crest icon
                 drawCircle(Color.Black, 7.0f, center)
                 drawCircle(Color(0xFFD50000), 5.6f, center)
                 drawCircle(Color.White, 1.3f, center + Offset(-1.8f, -1f))

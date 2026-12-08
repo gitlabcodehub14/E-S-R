@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="hud_safe_padding">8dp</dimen>
+    <dimen name="hud_panel_corner_radius">8dp</dimen>
+    <dimen name="hud_modal_corner_radius">12dp</dimen>
+    <dimen name="hud_ribbon_button_min_height">34dp</dimen>
+    <dimen name="hud_minimap_diameter">116dp</dimen>
+    <dimen name="hud_action_touch_target">48dp</dimen>
+    <dimen name="hud_panel_height">220dp</dimen>
+</resources>

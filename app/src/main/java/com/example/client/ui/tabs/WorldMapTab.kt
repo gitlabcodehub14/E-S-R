@@ -30,6 +30,7 @@ import com.example.client.ui.viewmodel.GameViewModel
 import com.example.server.model.ActionState
 import com.example.server.model.GameMode
 import com.example.server.model.WorldEntityType
+import com.example.server.world.BestiaryCatalog
 import kotlin.math.roundToInt
 
 @Composable
@@ -46,10 +47,13 @@ fun WorldMapTab(
     val otherPlayers by viewModel.otherPlayers.collectAsState()
     val projectiles by viewModel.projectiles.collectAsState()
     val hitSplats by viewModel.hitSplats.collectAsState()
+    val selectedTargetId by viewModel.selectedTargetId.collectAsState()
+    val visualStyle by viewModel.visualStyle.collectAsState()
+    val plugins by viewModel.pluginEnabledMap.collectAsState()
 
     val isDark = gameMode == GameMode.MATURE_18_PLUS
 
-    // Keep renderer synchronized with latest ViewModel state
+    // Keep renderer synchronized with latest ViewModel state & active plugins
     LaunchedEffect(player) {
         renderer.playerX = player.x
         renderer.playerZ = player.y
@@ -63,6 +67,18 @@ fun WorldMapTab(
     LaunchedEffect(activeEntities) { renderer.worldEntities = activeEntities }
     LaunchedEffect(otherPlayers) { renderer.remotePlayers = otherPlayers }
     LaunchedEffect(projectiles) { renderer.projectiles = projectiles }
+    LaunchedEffect(selectedTargetId) { renderer.selectedTargetId = selectedTargetId }
+    LaunchedEffect(visualStyle) { renderer.visualStyle = visualStyle }
+    LaunchedEffect(plugins) {
+        renderer.showEntityOutlines = plugins["entity_outlines"] ?: true
+        renderer.showTileMarkers = plugins["tile_markers"] ?: true
+        renderer.showLootBeams = plugins["loot_beams"] ?: true
+        renderer.showAtmosphericParticles = plugins["atmospheric_particles"] ?: true
+    }
+    DisposableEffect(viewModel, renderer) {
+        renderer.onFpsSample = { fps -> viewModel.updateFpsTelemetry(fps) }
+        onDispose { renderer.onFpsSample = null }
+    }
 
     // Frame tick so 3D-projected overlays & minimap rotation track moving actors & lerped camera smoothly
     var frameTick by remember { mutableLongStateOf(0L) }
@@ -230,18 +246,27 @@ fun WorldMapTab(
                 }
             }
 
-            // 3. NPC & Boss Overhead Health Bars + Boss Shouts
+            // 3. NPC, Monster & Boss Overhead Health Bars, Nameplates & Ground Loot Tags
+            val showOutlines = plugins["entity_outlines"] ?: true
+            val showLootTags = plugins["loot_beams"] ?: true
             activeEntities.forEach { entity ->
-                if (!entity.isDepleted && (entity.type == WorldEntityType.CASTLE_GUARD || entity.type == WorldEntityType.DARK_KNIGHT_BOSS)) {
-                    val isBoss = entity.type == WorldEntityType.DARK_KNIGHT_BOSS
-                    val showBar = isBoss || entity.hp < entity.maxHp
-                    val headHeight = if (isBoss) 3.4f else 2.25f
+                if (!entity.isDepleted && BestiaryCatalog.isCombatCreature(entity.type)) {
+                    val isApex = entity.type == WorldEntityType.DARK_KNIGHT_BOSS ||
+                        entity.type == WorldEntityType.CRIMSON_DRAKE ||
+                        entity.type == WorldEntityType.SHADOW_WYVERN
+                    val showBar = isApex || entity.hp < entity.maxHp || (showOutlines && selectedTargetId == entity.id)
+                    val headHeight = when (entity.type) {
+                        WorldEntityType.DARK_KNIGHT_BOSS, WorldEntityType.CRIMSON_DRAKE, WorldEntityType.SHADOW_WYVERN -> 3.4f
+                        WorldEntityType.MOSS_GIANT, WorldEntityType.OBSIDIAN_GARGOYLE -> 2.85f
+                        WorldEntityType.BRIAR_GOBLIN -> 1.65f
+                        else -> 2.25f
+                    }
                     val proj = renderer.projectWorldToScreen(entity.x, headHeight, entity.z)
                     if (proj.visible) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.offset {
-                                IntOffset((proj.x - if (isBoss) 68f else 32f).roundToInt(), (proj.y - 36f).roundToInt())
+                                IntOffset((proj.x - if (isApex) 68f else 42f).roundToInt(), (proj.y - 36f).roundToInt())
                             }
                         ) {
                             if (currentTimeMs < entity.shoutUntil && entity.shoutText.isNotBlank()) {
@@ -256,14 +281,14 @@ fun WorldMapTab(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                             }
-                            if (isBoss) {
+                            if (isApex || (showOutlines && selectedTargetId == entity.id)) {
                                 Text(
                                     text = "${entity.name} (Lv ${entity.level})",
-                                    color = Color(0xFFFF5252),
+                                    color = if (isApex) Color(0xFFFF5252) else Color(0xFFFFD54F),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     modifier = Modifier
-                                        .background(Color(0x99000000), RoundedCornerShape(4.dp))
+                                        .background(Color(0xA6000000), RoundedCornerShape(4.dp))
                                         .padding(horizontal = 4.dp, vertical = 1.dp)
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
@@ -272,10 +297,25 @@ fun WorldMapTab(
                                 WorldHealthBar(
                                     hp = entity.hp,
                                     maxHp = entity.maxHp,
-                                    widthDp = if (isBoss) 88 else 44
+                                    widthDp = if (isApex) 88 else 52
                                 )
                             }
                         }
+                    }
+                } else if (showLootTags && entity.type == WorldEntityType.GROUND_LOOT) {
+                    val proj = renderer.projectWorldToScreen(entity.x, 0.85f, entity.z)
+                    if (proj.visible) {
+                        val totalVal = entity.lootItems.sumOf { it.first.value * it.second }
+                        Text(
+                            text = "${entity.lootItems.firstOrNull()?.first?.name ?: "Loot"} (${totalVal}gp)",
+                            color = if (entity.isRareBeam) Color(0xFFFFD54F) else Color(0xFF80DEEA),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .offset { IntOffset((proj.x - 42f).roundToInt(), (proj.y - 16f).roundToInt()) }
+                                .background(Color(0xAA101318), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
                     }
                 }
             }
