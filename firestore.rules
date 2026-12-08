@@ -1,0 +1,20 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /players/{playerId} {
+      allow read, write: if true;
+    }
+    match /chat/{chatId} {
+      allow read, write: if true;
+    }
+    match /market/{marketId} {
+      allow read, write: if true;
+    }
+    match /bosses/{bossId} {
+      allow read, write: if true;
+    }
+    match /pvp_events/{eventId} {
+      allow read, write: if true;
+    }
+  }
+}

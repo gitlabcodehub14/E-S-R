@@ -1,0 +1,6 @@
+{
+  "name": "Eldergen-Shattered-Realms",
+  "description": "Eldergen-Shattered-Realms 3D mobile RPG client with server-side character files, combat, inventory, multiplayer networking, and dual-mode content realms.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
